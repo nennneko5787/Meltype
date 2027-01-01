@@ -16,6 +16,7 @@
 | `src/Meltype.Core.CApi/` | Mac・Linux・TTY・Android 版から呼ぶ C の関数 (Meltype.Core を NativeAOT で dylib・so にする) |
 | `tui/` | Linux の pty で動く端末版 (`meltype-tty`、Python) |
 | `android/` | Android のソフトウェアキーボード (Kotlin・JNI・NativeAOT) |
+| `ios/` | iOS のソフトウェアキーボード (Swift・NativeAOT の XCFramework) |
 | `src/Meltype.Settings/` | 設定アプリ (Windows・Mac・Linux 共通、Avalonia)。設定・ユーザー辞書・学習データ・バックアップ。各 OS のビルドが NativeAOT で同梱する。Windows のインストーラーのウィザードの画面も出す (`SetupWindow`) |
 | `src/Meltype.Setup/`・`src/Meltype.Setup.Core/` | Windows のインストーラー (setup.exe・uninstall.exe。NativeAOT) と、入れる・外す処理 |
 | `mac/` | Mac 版の IME (Swift、Input Method Kit) |
@@ -81,12 +82,13 @@ Meltype IME の DLL と、それに要る Visual Studio Installer の「個別�
 & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
 ```
 
-## Mac・Linux・TTY・Android でビルドする
+## Mac・Linux・TTY・Android・iOS でビルドする
 
 - Mac 版: [mac/README.md](../../mac/README.md)
 - Linux 版 (WSL を含む): [linux/README.md](../../linux/README.md)
 - TTY 版: [tui/README.md](../../tui/README.md)
 - Android 版: [android/README.md](../../android/README.md#ビルド)
+- iOS 版: [ios/README.md](../../ios/README.md)
 
 ## テスト
 
@@ -225,10 +227,12 @@ flowchart TD
         windows["Windows: TSF / キーボード"]
         desktop["Mac / IBus / fcitx5 / TTY"]
         android["Android: Kotlin / JNI"]
+        ios["iOS: Swift / XCFramework"]
     end
     windows --> host["ImeHost / ImeSession"]
     desktop --> capi["C API / NativeAOT"]
     android --> capi
+    ios --> capi
     capi --> host
     host --> composition["CompositionController"]
     composition --> detection["日英判定 / ローマ字"]
@@ -237,7 +241,7 @@ flowchart TD
     engine --> zenzai["Zenzai"]
 ```
 
-デスクトップ・TTY・Android のどれも、同じプロセス内で `MeltCore` が `meltype.dic` を使って変換します。デスクトップ・TTY は Zenzai の llama-server を別プロセスで動かします (Android は Zenzai を同梱しません)。辞書・学習・エンジンの組み立ては [MeltypeRuntime](../../src/Meltype.Core/Ime/MeltypeRuntime.cs) が受け持ちます。
+デスクトップ・TTY・Android・iOS のどれも、同じプロセス内で `MeltCore` が `meltype.dic` を使って変換します。デスクトップ・TTY は Zenzai の llama-server を別プロセスで動かします (Android・iOS は Zenzai を同梱しません)。辞書・学習・エンジンの組み立ては [MeltypeRuntime](../../src/Meltype.Core/Ime/MeltypeRuntime.cs) が受け持ちます。
 
 ### Meltype キーボード
 

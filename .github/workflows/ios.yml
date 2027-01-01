@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Meltype Contributors
+#
+# iOS 版 (ios/) をビルドしてテストし、シミュレータ用の .app と実機用の未署名 .ipa を Artifacts に置く。
+name: ios
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'src/Meltype.Core.CApi/**'
+      - '.github/workflows/ios.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'src/Meltype.Base/**'
+      - 'src/Meltype.Core/**'
+      - 'src/MeltCore/**'
+      - 'src/Meltype.Core.CApi/**'
+      - 'dictionaries/**'
+      - 'native/mozc/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+# bash を明示すると -eo pipefail で動き、パイプの途中のコマンドの失敗も止まる。
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Tools
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          dotnet --version
+      - uses: ./.github/actions/build-dictionary
+      - name: Host NativeAOT and Swift tests
+        run: |
+          bash ios/tools/build-meltype-native.sh --host
+          swift test --package-path ios/MeltypeCoreKit
+          HOST_LIB="$(find ios/build -maxdepth 2 -type f -name 'MeltypeNative.dylib' -print -quit)"
+          test -f "$HOST_LIB"
+          MELTYPE_NATIVE_LIB="$PWD/$HOST_LIB" swift run --package-path ios/MeltypeCoreKit MeltypeCoreSmokeRunner
+      - name: Build iOS NativeAOT XCFramework
+        run: bash ios/tools/build-meltype-native.sh --ios
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+      - name: Build iOS Simulator app and keyboard extension
+        run: |
+          cd ios
+          xcodebuild \
+            -project Meltype.xcodeproj \
+            -scheme MeltypeApp \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release \
+            -derivedDataPath build/DerivedData-sim \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package Simulator app bundle
+        run: |
+          APP_PATH="$(find ios/build/DerivedData-sim/Build/Products -maxdepth 2 -name 'MeltypeApp.app' -print -quit)"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/MeltypeKeyboard.appex"
+          test -d "$APP_PATH/Frameworks/MeltypeNative.framework"
+          test -f "$APP_PATH/PlugIns/MeltypeKeyboard.appex/meltype.dic"
+          mkdir -p ios/build/artifact
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" ios/build/artifact/MeltypeApp-iphonesimulator.zip
+      - name: Build unsigned device app and package .ipa
+        run: |
+          cd ios
+          xcodebuild \
+            -project Meltype.xcodeproj \
+            -scheme MeltypeApp \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath build/DerivedData-iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP_PATH="$(find build/DerivedData-iphoneos/Build/Products -maxdepth 2 -name 'MeltypeApp.app' -print -quit)"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/MeltypeKeyboard.appex"
+          test -d "$APP_PATH/Frameworks/MeltypeNative.framework"
+          EXT_ID="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$APP_PATH/PlugIns/MeltypeKeyboard.appex/Info.plist")"
+          test "$EXT_ID" = "com.apple.keyboard-service"
+          rm -rf build/ipa-stage
+          mkdir -p build/ipa-stage/Payload build/artifact
+          ditto "$APP_PATH" build/ipa-stage/Payload/MeltypeApp.app
+          (cd build/ipa-stage && zip -qry "../artifact/Meltype-ios-unsigned.ipa" Payload)
+          ls -lh "build/artifact/Meltype-ios-unsigned.ipa"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: meltype-ios
+          path: |
+            ios/build/artifact/*.zip
+            ios/build/artifact/*.ipa
+          retention-days: 14

@@ -62,6 +62,12 @@ public static class FrontProtocolTests
             Unused: ["version", "handlesInput", "imeOpen", "capture", "printableAscii", "layoutKeys", "shortcuts", "vk", "modifiers",
                 "ctrlKeysWhileComposing", "revision", "insertByPaste", "altKeys"],
             Others: []),
+        new("iOS", "ios/MeltypeCoreKit/Sources/MeltypeCoreKit/ImeJson.swift", source => source[source.IndexOf("public struct ImeOutput", StringComparison.Ordinal)..source.IndexOf("/// Core に送る出来事", StringComparison.Ordinal)],
+            new([], Fields: "let"),
+            Unused: ["version", "handlesInput", "imeOpen", "modeIndicatorMs", "capture", "printableAscii", "layoutKeys", "shortcuts", "vk", "modifiers",
+                "ctrlKeysWhileComposing", "revision", "insertByPaste", "altKeys", "hint", "spellingSuggestion", "typedKeys", "notes", "colors",
+                "numbered", "selectedMeaning"],
+            Others: []),
     ];
 
     [Fact]
