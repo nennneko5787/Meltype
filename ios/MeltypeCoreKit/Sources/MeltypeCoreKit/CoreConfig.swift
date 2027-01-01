@@ -135,6 +135,7 @@ public final class CoreConfig: @unchecked Sendable {
         theme.backgroundImageCrop = theme.backgroundImageCrop.clamped()
         theme.popupSize = min(1.6, max(0.6, theme.popupSize))
         theme.gradientAngle = min(360, max(0, theme.gradientAngle))
+        theme.keySpacingScale = min(2, max(0, theme.keySpacingScale))
         if let data = try? JSONEncoder().encode(theme) {
             sharedDefaults.set(data, forKey: themeDefaultsKey)
         }

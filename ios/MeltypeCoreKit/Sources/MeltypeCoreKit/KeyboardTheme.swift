@@ -461,6 +461,8 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
     /// 背景の明るさ (0 真っ暗 〜 1 元の明るさ、0〜100%)。
     public var backgroundBrightness: Double
     public var keyboardHeightScale: Double
+    /// キーの間隔の倍率 (0 で隣り合う 〜 2 で 2 倍。1 が標準)。
+    public var keySpacingScale: Double
 
     public var keyBackgroundEnabled: Bool
     public var keyBackgroundColor: RGBAColor
@@ -493,6 +495,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         backgroundImageCrop = .full
         backgroundBrightness = 1
         keyboardHeightScale = 1
+        keySpacingScale = 1
         keyBackgroundEnabled = true
         keyBackgroundColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.20)
         keyTextColor = RGBAColor(hex: 0xFFFFFF)
@@ -512,7 +515,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case backgroundMode, backgroundColor, gradientStartColor, gradientEndColor, gradientAngle
-        case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale
+        case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale, keySpacingScale
         case keyBackgroundEnabled, keyBackgroundColor, keyTextColor, keyBorderEnabled, keyBorderColor
         case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyTextColor, specialKeyBorderEnabled, specialKeyBorderColor
         case popupBackgroundColor, popupTextColor, popupSize, candidateTextColor, keyboardLayouts
@@ -539,6 +542,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
             backgroundBrightness = min(1, max(0, 1 + (rawBrightness ?? 0)))
         }
         keyboardHeightScale = try c.decodeIfPresent(Double.self, forKey: .keyboardHeightScale) ?? base.keyboardHeightScale
+        keySpacingScale = try c.decodeIfPresent(Double.self, forKey: .keySpacingScale) ?? base.keySpacingScale
         keyBackgroundEnabled = try c.decodeIfPresent(Bool.self, forKey: .keyBackgroundEnabled) ?? base.keyBackgroundEnabled
         keyBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyBackgroundColor) ?? base.keyBackgroundColor
         let storedKeyTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyTextColor)
@@ -600,6 +604,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         try c.encode(backgroundBrightness, forKey: .backgroundBrightness)
         try c.encode(true, forKey: .brightnessPercent)
         try c.encode(keyboardHeightScale, forKey: .keyboardHeightScale)
+        try c.encode(keySpacingScale, forKey: .keySpacingScale)
         try c.encode(keyBackgroundEnabled, forKey: .keyBackgroundEnabled)
         try c.encode(keyBackgroundColor, forKey: .keyBackgroundColor)
         try c.encode(keyTextColor, forKey: .keyTextColor)

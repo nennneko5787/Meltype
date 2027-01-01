@@ -190,7 +190,14 @@ struct ThemeSettingsView: View {
                                 onSpaceVerticalSwipe: togglePreviewLanguage
                             )
                             .overlay(alignment: .top) {
-                                CandidateBarPreview(theme: model.theme, isJapanese: previewLayout != .qwerty)
+                                CandidateBarPreview(
+                                    theme: model.theme,
+                                    isJapanese: previewLayout != .qwerty,
+                                    onSelectCandidate: { text in
+                                        model.sampleText += text
+                                        previewShift.consumeAfterCharacter()
+                                    }
+                                )
                             }
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -279,15 +286,23 @@ struct ThemeSettingsView: View {
 
             Section("キーの色と枠線") {
                 Toggle("キーの背景", isOn: themeBinding(\.keyBackgroundEnabled))
-                ColorPicker("キーの背景色", selection: colorBinding(\.keyBackgroundColor), supportsOpacity: true)
+                if model.theme.keyBackgroundEnabled {
+                    ColorPicker("キーの背景色", selection: colorBinding(\.keyBackgroundColor), supportsOpacity: true)
+                }
                 ColorPicker("キーの文字色", selection: colorBinding(\.keyTextColor), supportsOpacity: true)
                 Toggle("キーの枠線", isOn: themeBinding(\.keyBorderEnabled))
-                ColorPicker("キーの枠線の色", selection: colorBinding(\.keyBorderColor), supportsOpacity: true)
+                if model.theme.keyBorderEnabled {
+                    ColorPicker("キーの枠線の色", selection: colorBinding(\.keyBorderColor), supportsOpacity: true)
+                }
                 Toggle("英数字以外のキーの背景", isOn: themeBinding(\.specialKeyBackgroundEnabled))
-                ColorPicker("英数字以外のキーの背景色", selection: colorBinding(\.specialKeyBackgroundColor), supportsOpacity: true)
+                if model.theme.specialKeyBackgroundEnabled {
+                    ColorPicker("英数字以外のキーの背景色", selection: colorBinding(\.specialKeyBackgroundColor), supportsOpacity: true)
+                }
                 ColorPicker("英数字以外のキーの文字色", selection: colorBinding(\.specialKeyTextColor), supportsOpacity: true)
                 Toggle("英数字以外のキーの枠線", isOn: themeBinding(\.specialKeyBorderEnabled))
-                ColorPicker("英数字以外のキーの枠線色", selection: colorBinding(\.specialKeyBorderColor), supportsOpacity: true)
+                if model.theme.specialKeyBorderEnabled {
+                    ColorPicker("英数字以外のキーの枠線色", selection: colorBinding(\.specialKeyBorderColor), supportsOpacity: true)
+                }
             }
 
             Section("変換候補") {
@@ -309,7 +324,7 @@ struct ThemeSettingsView: View {
                 }
             }
 
-            Section("キーボードの高さ") {
+            Section("キーボードの高さ・キーの間隔") {
                 HStack {
                     Text("サイズ倍率")
                     Slider(value: themeBinding(\.keyboardHeightScale), in: CoreConfig.minKeyboardHeightScale...CoreConfig.maxKeyboardHeightScale, step: 0.05)
@@ -338,7 +353,14 @@ struct ThemeSettingsView: View {
                         }
                     }
                 }
-                Text("変更は次にキーボードを表示したときから反映されます。設定をキーボードと共有するには「フルアクセスを許可」をオンにしてください。")
+                HStack {
+                    Text("キーの間隔")
+                    Slider(value: themeBinding(\.keySpacingScale), in: 0...2, step: 0.05)
+                    Text("\(Int((model.theme.keySpacingScale * 100).rounded()))%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Text("キーの間隔は 0% でキー同士がくっつき、100% が標準です。変更は次にキーボードを表示したときから反映されます。設定をキーボードと共有するには「フルアクセスを許可」をオンにしてください。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -402,9 +424,11 @@ struct ThemeSettingsView: View {
 
 
 /// プレビューの上に出す、変換候補バーの見本。変換候補の文字色をその場で確かめるためのもの。
+/// 実際の候補と同じく、タップするとプレビューの入力欄に候補の文字を入れる。
 private struct CandidateBarPreview: View {
     let theme: KeyboardTheme
     let isJapanese: Bool
+    let onSelectCandidate: (String) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
@@ -412,24 +436,34 @@ private struct CandidateBarPreview: View {
                 .font(.system(size: 12))
                 .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
             Spacer(minLength: 4)
-            Text(isJapanese ? "変換" : "Hello")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(theme.candidateTextColor.swiftUIColor)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
-                )
-            Text(isJapanese ? "へんかん" : "hello")
-                .font(.system(size: 16))
-                .foregroundStyle(theme.candidateTextColor.swiftUIColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            Button {
+                onSelectCandidate(isJapanese ? "変換" : "Hello")
+            } label: {
+                Text(isJapanese ? "変換" : "Hello")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.candidateTextColor.swiftUIColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
+                    )
+            }
+            .buttonStyle(.plain)
+            Button {
+                onSelectCandidate(isJapanese ? "へんかん" : "hello")
+            } label: {
+                Text(isJapanese ? "へんかん" : "hello")
+                    .font(.system(size: 16))
+                    .foregroundStyle(theme.candidateTextColor.swiftUIColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.vertical, 5)
+            }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .frame(height: 38)
         .padding(.top, 2)
-        .allowsHitTesting(false)
     }
 }

@@ -149,7 +149,7 @@ struct KeyLayoutEditorView: View {
             includeDismissKey: false,
             layoutConfig: model.theme.keyboardLayouts[layout]
         )
-        let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
+        let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds, keySpacingScale: model.theme.keySpacingScale)
         return ZStack(alignment: .topLeading) {
             KeyboardPreviewSurface(
                 theme: model.theme,
@@ -255,7 +255,7 @@ struct KeyLayoutEditorView: View {
             includeDismissKey: false,
             layoutConfig: model.theme.keyboardLayouts[layout]
         )
-        let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
+        let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds, keySpacingScale: model.theme.keySpacingScale)
 
         // もとの位置に落としても何もしない
         if let own = keyFrames.first(where: { ThemeConfigurableKey(keySpec: $0.key) == key }), own.frame.contains(local) {

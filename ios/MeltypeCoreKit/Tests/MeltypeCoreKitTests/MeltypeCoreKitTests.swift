@@ -243,6 +243,7 @@ struct MeltypeCoreKitTests {
         themeObject.removeValue(forKey: "keyboardLayouts")
         // 前の版には変換候補の文字色も無い
         themeObject.removeValue(forKey: "candidateTextColor")
+        themeObject.removeValue(forKey: "keySpacingScale")
         themeObject["keyboardLayout"] = layoutObject
         let data = try JSONSerialization.data(withJSONObject: themeObject)
         let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
@@ -255,6 +256,7 @@ struct MeltypeCoreKitTests {
             #expect(decoded.keyboardLayouts[layout].symbolPage2.isEnabled)
         }
         #expect(decoded.candidateTextColor == decoded.representativeBackgroundColor.contrastingTextColor)
+        #expect(decoded.keySpacingScale == 1)
     }
 
     @Test("KeyCountLog reads keycount.json and maps counts to keyboard keys")
@@ -289,6 +291,7 @@ struct MeltypeCoreKitTests {
         theme.backgroundBrightness = 0.7
         theme.backgroundImageCrop = ThemeImageCrop.aspectFit(imageWidth: 4000, imageHeight: 3000)
         theme.keyboardHeightScale = 1.2
+        theme.keySpacingScale = 1.4
         theme.keyBackgroundEnabled = false
         theme.keyTextColor = RGBAColor(hex: 0x123456)
         theme.specialKeyTextColor = RGBAColor(hex: 0xABCDEF)
@@ -310,6 +313,7 @@ struct MeltypeCoreKitTests {
         #expect(decoded.keyTextColor == RGBAColor(hex: 0x123456))
         #expect(decoded.specialKeyTextColor == RGBAColor(hex: 0xABCDEF))
         #expect(decoded.candidateTextColor == RGBAColor(hex: 0x336699))
+        #expect(decoded.keySpacingScale == 1.4)
         #expect(decoded.keyboardLayouts.romaji.emoji.row == 1)
         #expect(!decoded.keyboardLayouts.romaji.comma.isEnabled)
         #expect(decoded.keyboardLayouts.qwerty == .default)

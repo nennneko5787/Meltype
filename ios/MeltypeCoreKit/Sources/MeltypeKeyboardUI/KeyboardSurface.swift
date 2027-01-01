@@ -683,6 +683,7 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
     var onSpaceVerticalSwipe: (() -> Void)?
 
     private var isPadStyle: Bool = false
+    private var keySpacingScale: CGFloat = 1
     private var structureSignature: LayoutStructureSignature?
     private var rowEntries: [RowLayoutEntry] = []
     private var keyViews: [KeyCapUIView] = []
@@ -707,6 +708,9 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
 
     func apply(spec: KeyboardLayoutSpec, shiftMode: ShiftMode, theme: KeyboardTheme) {
         popupView.apply(theme: theme)
+        let nextScale = CGFloat(min(2, max(0, theme.keySpacingScale)))
+        let spacingChanged = keySpacingScale != nextScale
+        keySpacingScale = nextScale
         let sig = LayoutStructureSignature(
             isPadStyle: spec.isPadStyle,
             rowKeyIds: spec.rowSpecs.map { $0.keys.map(\.id) },
@@ -717,6 +721,7 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
         if sig == structureSignature {
             // 構造が同一 (Shift 切替や Enter の「改行」↔「確定」など) なら
             // 既存 KeyCapUIView を in-place 更新し、進行中のマルチタッチを一切途切れさせない。
+            if spacingChanged { setNeedsLayout() }
             var flatIndex = 0
             for rowSpec in spec.rowSpecs {
                 for key in rowSpec.keys {
@@ -773,8 +778,9 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
         let b = bounds
         guard b.width > 0, b.height > 0, !rowEntries.isEmpty else { return }
 
-        let rowSpacing: CGFloat = isPadStyle ? 10 : 9
-        let keySpacing: CGFloat = isPadStyle ? 8 : 6
+        let scale = keySpacingScale
+        let rowSpacing: CGFloat = (isPadStyle ? 10 : 9) * scale
+        let keySpacing: CGFloat = (isPadStyle ? 8 : 6) * scale
         let rowCount = rowEntries.count
         let totalRowSpacing = rowSpacing * CGFloat(max(0, rowCount - 1))
         let rowHeight = max(0, (b.height - totalRowSpacing) / CGFloat(rowCount))
@@ -1098,9 +1104,14 @@ public struct KeyboardKeyFrame: Identifiable {
 
 /// FastKeyGridUIView と同じ割り振りで、キーの枠を計算する。
 public enum KeyboardLayoutGeometry {
-    public static func keyFrames(for spec: KeyboardLayoutSpec, in gridBounds: CGRect) -> [KeyboardKeyFrame] {
-        let rowSpacing: CGFloat = spec.isPadStyle ? 10 : 9
-        let keySpacing: CGFloat = spec.isPadStyle ? 8 : 6
+    public static func keyFrames(
+        for spec: KeyboardLayoutSpec,
+        in gridBounds: CGRect,
+        keySpacingScale: Double = 1
+    ) -> [KeyboardKeyFrame] {
+        let scale = CGFloat(min(2, max(0, keySpacingScale)))
+        let rowSpacing: CGFloat = (spec.isPadStyle ? 10 : 9) * scale
+        let keySpacing: CGFloat = (spec.isPadStyle ? 8 : 6) * scale
         let rowCount = spec.rowSpecs.count
         guard rowCount > 0 else { return [] }
         let totalRowSpacing = rowSpacing * CGFloat(max(0, rowCount - 1))
@@ -1212,7 +1223,7 @@ public struct KeyboardPreviewSurface: View {
                         width: max(0, geometry.size.width - 8),
                         height: max(0, geometry.size.height - 55)
                     )
-                    let frames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
+                    let frames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds, keySpacingScale: theme.keySpacingScale)
                     ZStack(alignment: .topLeading) {
                         ForEach(frames) { item in
                             KeyCountBadge(
