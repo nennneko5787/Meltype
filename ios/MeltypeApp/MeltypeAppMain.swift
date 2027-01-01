@@ -683,7 +683,7 @@ struct MainSettingsView: View {
                         get: { model.zenzaiEnabled },
                         set: { model.updateZenzai($0) }
                     ))
-                    Text("zenz-v3.2-xsmall を端末内 (llama.cpp) で動かして、文脈を見て変換します。通信はしません。キーボードの「フルアクセスを許可」が必要で、メモリに余裕のある端末向けです。キーボードを開き直すと反映されます。")
+                    Text("zenz-v3.2-xsmall を端末内 (llama.cpp) で動かして、文脈を見て変換します。通信はしません。キーボードの「フルアクセスを許可」が必要で、メモリに余裕のある端末向けです。空きメモリが足りないときは起動しません。キーボードを開き直すと反映されます。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let status = model.zenzaiStatus {

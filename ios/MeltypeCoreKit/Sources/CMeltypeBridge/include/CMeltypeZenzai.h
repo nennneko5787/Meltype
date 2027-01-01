@@ -16,6 +16,9 @@ extern "C" {
 /// すでに同じモデルで動いているときは、新しく作らずに同じポートを返す。
 int32_t cmeltype_zenzai_server_start(const char* model_path);
 
+/// 端末内 Zenzai のサーバーが、このプロセスで動いているか。動いていれば 1、止まっていれば 0。
+int32_t cmeltype_zenzai_server_running(void);
+
 /// 動いている端末内 Zenzai のサーバーを止め、モデルと計算のメモリを解放する。
 void cmeltype_zenzai_server_stop(void);
 

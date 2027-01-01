@@ -28,8 +28,9 @@
 namespace
 {
     constexpr int32_t kContextSize = 512;
-    // 計算のバッファ (n_ubatch) を 512 にすると計算用のバッファが約 17 MB になる。128 なら約 4 MB で、プロンプトの計算も速さを保てる。
-    constexpr int32_t kUBatch = 128;
+    // 計算のバッファ (n_ubatch) を 512 にすると計算用のバッファが約 17 MB になる。32 なら約 1.1 MiB で、
+    // キーボード拡張のメモリ上限に余裕を残す。プロンプトの計算も 128 と大きく変わらない (Linux での計測で長文変換 152→162ms)。
+    constexpr int32_t kUBatch = 32;
     constexpr int32_t kDefaultPredict = 96;
     constexpr int32_t kMaxPredict = 256;
     constexpr int32_t kThreads = 2;
@@ -637,6 +638,11 @@ extern "C"
         context_params.n_threads = kThreads;
         context_params.n_threads_batch = kThreads;
         context_params.no_perf = true;
+        // KV キャッシュを Q8_0 にすると F16 (約 6 MiB) から約 3.2 MiB に減る。V を量子化するときは Flash Attention が要る。
+        // Q4_0 にするとさらに約 1.5 MiB 減るが、変換の質が落ちるおそれがあるので Q8_0 にする。
+        context_params.type_k = GGML_TYPE_Q8_0;
+        context_params.type_v = GGML_TYPE_Q8_0;
+        context_params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         llama_context* ctx = llama_init_from_model(model, context_params);
         if (ctx == nullptr)
         {
@@ -715,6 +721,12 @@ extern "C"
             return 0;
         }
         return port;
+    }
+
+    int32_t cmeltype_zenzai_server_running(void)
+    {
+        std::lock_guard<std::mutex> lifecycle(g_server.lifecycle);
+        return g_server.running.load() ? 1 : 0;
     }
 
     void cmeltype_zenzai_server_stop(void)

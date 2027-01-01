@@ -15,6 +15,8 @@ import Darwin
 enum ZenzaiInProcess {
     private static let endpointVariable = "MELTYPE_ZENZAI_ENDPOINT"
     private static let modelResourcePath = "zenzai/model.gguf"
+    // 起動と初回の変換で最大約 34 MB 増える (Linux での実測)。起動前に 64 MB の空きを求め、起動後に約 30 MB を残す。
+    private static let minimumAvailableMemoryBytes: UInt = 64 * 1024 * 1024
 
     static func configure(
         enabled requested: Bool,
@@ -47,6 +49,13 @@ enum ZenzaiInProcess {
             writeStatus("使えません (モデルが同梱されていません: \(modelResourcePath))", dataDirectoryURL: dataDirectoryURL)
             return
         }
+        // 動作中の再呼び出しでは、空きメモリが減っていても動いているサーバーを止めない (止めると変換が使えなくなる)。
+        let alreadyRunning = cmeltype_zenzai_server_running() != 0
+        if !alreadyRunning, let available = availableMemoryBytes(), available < minimumAvailableMemoryBytes {
+            unsetenv(endpointVariable)
+            writeStatus("メモリ不足で起動しません (残り \(memoryText(available))、\(memoryText(minimumAvailableMemoryBytes)) 必要)", dataDirectoryURL: dataDirectoryURL)
+            return
+        }
         let port = modelURL.path.withCString { cmeltype_zenzai_server_start($0) }
         guard port > 0 else {
             unsetenv(endpointVariable)
@@ -57,8 +66,8 @@ enum ZenzaiInProcess {
         let endpoint = "http://127.0.0.1:\(port)/"
         setenv(endpointVariable, endpoint, 1)
         var status = "利用中 (port \(port))"
-        if let memory = availableMemoryText() {
-            status += " / \(memory)"
+        if let memory = availableMemoryBytes() {
+            status += " / 残りメモリ \(memoryText(memory))"
         }
         writeStatus(status, dataDirectoryURL: dataDirectoryURL)
     }
@@ -70,17 +79,20 @@ enum ZenzaiInProcess {
     }
 
     /// キーボード拡張の残りメモリ (jetsam の上限まで)。iOS の `os_proc_available_memory` を呼ぶ。
-    private static func availableMemoryText() -> String? {
+    private static func availableMemoryBytes() -> UInt? {
 #if os(iOS)
         guard let handle = dlopen(nil, RTLD_NOW) else { return nil }
         defer { dlclose(handle) }
         guard let symbol = dlsym(handle, "os_proc_available_memory") else { return nil }
         typealias Function = @convention(c) () -> UInt
         let function = unsafeBitCast(symbol, to: Function.self)
-        let bytes = function()
-        return String(format: "残りメモリ %.1f MB", Double(bytes) / 1024 / 1024)
+        return function()
 #else
         return nil
 #endif
+    }
+
+    private static func memoryText(_ bytes: UInt) -> String {
+        String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
     }
 }
