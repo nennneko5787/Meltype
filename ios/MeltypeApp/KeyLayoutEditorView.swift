@@ -89,7 +89,7 @@ struct KeyLayoutEditorView: View {
                 )
             }
 
-            Text("光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、キーボードの左右に落とすとその行の左/右の端へ移動します。")
+            Text("光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、英数字やスペースのキーの上に落とすとその行の左/右の端へ移動します。何もないところに落とした場合は移動しません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +157,7 @@ struct KeyLayoutEditorView: View {
             .allowsHitTesting(false)
 
             ForEach(keyFrames) { item in
-                if let key = ThemeConfigurableKey(keySpec: item.key) {
+                if ThemeConfigurableKey(keySpec: item.key) != nil {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.accentColor.opacity(0.16))
                         .overlay(
@@ -167,12 +167,42 @@ struct KeyLayoutEditorView: View {
                         .shadow(color: Color.accentColor.opacity(0.75), radius: 4)
                         .frame(width: item.frame.width, height: item.frame.height)
                         .position(x: item.frame.midX, y: item.frame.midY)
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(chipDragGesture(key: key, source: .keyboard))
-                        .accessibilityLabel(key.displayName)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
         }
+        // キーごとにジェスチャーを付けず、盤面全体で 1 つのドラッグ操作にする。
+        // 押し始めた場所が光っているキーのときだけドラッグを始めるので、何もない場所を触っても動かない。
+        .contentShape(Rectangle())
+        .gesture(keyboardDragGesture(keyFrames: keyFrames))
+    }
+
+    private func rootLocation(fromLocal point: CGPoint) -> CGPoint {
+        let origin = frames["keyboard"]?.origin ?? .zero
+        return CGPoint(x: origin.x + point.x, y: origin.y + point.y)
+    }
+
+    private func keyboardDragGesture(keyFrames: [KeyboardKeyFrame]) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .local)
+            .onChanged { value in
+                if var current = dragState {
+                    current.location = rootLocation(fromLocal: value.location)
+                    dragState = current
+                    return
+                }
+                guard let key = keyFrames.compactMap({ item -> ThemeConfigurableKey? in
+                    guard let key = ThemeConfigurableKey(keySpec: item.key), item.frame.contains(value.startLocation) else {
+                        return nil
+                    }
+                    return key
+                }).first else { return }
+                dragState = DragState(key: key, source: .keyboard, location: rootLocation(fromLocal: value.location))
+            }
+            .onEnded { value in
+                guard let drag = dragState else { return }
+                finishDrag(key: drag.key, source: .keyboard, location: rootLocation(fromLocal: value.location))
+            }
     }
 
     private func chipDragGesture(key: ThemeConfigurableKey, source: DragSource) -> some Gesture {
@@ -233,13 +263,19 @@ struct KeyLayoutEditorView: View {
             return
         }
 
-        let relativeY = (local.y - gridBounds.minY) / max(1, gridBounds.height)
-        let row = min(3, max(0, Int(relativeY * 4)))
-        // 英数字 (4 行目はスペース) の土台の中央で左右を分ける。
-        // キーボード全体の中央で分けると、スペースバーが右に寄っているとき左半分でも右側扱いになる。
+        // 英数字やスペースなど、土台のキーの上に落としたときだけ、その行の左右へ移動する。
+        // 何もないところ (キーの隙間・候補バーの余白など) に落としたら何もしない。
+        guard let baseKey = keyFrames.first(where: { item in
+            ThemeConfigurableKey(keySpec: item.key) == nil && item.frame.contains(local)
+        }) else { return }
+
         let rowSpacing = spec.isPadStyle ? CGFloat(10) : CGFloat(9)
         let rowCount = spec.rowSpecs.count
         let rowHeight = max(0, (gridBounds.height - rowSpacing * CGFloat(max(0, rowCount - 1))) / CGFloat(max(1, rowCount)))
+        let row = (0..<rowCount).first(where: { index in
+            let top = gridBounds.minY + CGFloat(index) * (rowHeight + rowSpacing)
+            return baseKey.frame.midY >= top && baseKey.frame.midY <= top + rowHeight
+        }) ?? 0
         let rowTop = gridBounds.minY + CGFloat(row) * (rowHeight + rowSpacing)
         let rowBottom = rowTop + rowHeight
         let baseFrames = keyFrames.filter { item in
@@ -250,7 +286,7 @@ struct KeyLayoutEditorView: View {
         if let minX = baseFrames.map(\.frame.minX).min(), let maxX = baseFrames.map(\.frame.maxX).max() {
             splitX = (minX + maxX) / 2
         } else {
-            splitX = keyboardFrame.width / 2
+            splitX = baseKey.frame.midX
         }
         let align: ThemeKeyAlign = local.x < splitX ? .leading : .trailing
         model.moveLayoutKey(key, toRow: row, align: align, before: nil)

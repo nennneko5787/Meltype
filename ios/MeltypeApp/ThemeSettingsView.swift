@@ -356,7 +356,7 @@ struct ThemeSettingsView: View {
                 } label: {
                     Label("キーの配置を編集", systemImage: "hand.draw")
                 }
-                Text("実際のキーボード表示の上で、光っているキーをドラッグして配置を変えられます。")
+                Text("実際のキーボード表示の上で、光っているキーをドラッグして配置を変えられます。キーの上に落としたときだけ移動します。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
