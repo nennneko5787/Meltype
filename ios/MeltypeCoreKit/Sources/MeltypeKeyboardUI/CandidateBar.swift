@@ -309,7 +309,7 @@ private final class CandidateChoiceControl: UIControl {
     private let label = UILabel()
     private var isPressed = false
     private var horizontalPadding: CGFloat = 11
-    private var fontSize: CGFloat = 16
+    private var fontSize: CGFloat = 0
     private var selectedFont = false
     private var leadingConstraint: NSLayoutConstraint?
     private var trailingConstraint: NSLayoutConstraint?
@@ -339,7 +339,7 @@ private final class CandidateChoiceControl: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = choice.label
-        updateChoice(choice)
+        label.text = choice.label
     }
 
     @available(*, unavailable)
