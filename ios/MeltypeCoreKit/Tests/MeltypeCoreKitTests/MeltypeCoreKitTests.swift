@@ -487,6 +487,17 @@ struct MeltypeCoreKitTests {
         #expect(reloaded.fullWidthSpace == true)
     }
 
+    @Test("CoreConfig remembers the active saved theme id")
+    func activeSavedThemeIDPersistence() {
+        let previous = CoreConfig.loadActiveSavedThemeID()
+        defer { CoreConfig.saveActiveSavedThemeID(previous) }
+
+        CoreConfig.saveActiveSavedThemeID("theme-active")
+        #expect(CoreConfig.loadActiveSavedThemeID() == "theme-active")
+        CoreConfig.saveActiveSavedThemeID(nil)
+        #expect(CoreConfig.loadActiveSavedThemeID() == nil)
+    }
+
     @Test("CoreConfig clamps keyboard height scale and computes preferred height")
     func keyboardHeightScaleAndPreferredHeight() {
         #expect(CoreConfig.clampKeyboardHeightScale(.nan) == 1.0)

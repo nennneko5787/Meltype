@@ -39,6 +39,7 @@ public final class CoreConfig: @unchecked Sendable {
     public static let schemaFileName = "config.schema.json"
     public static let themeDefaultsKey = "ios.keyboardTheme.v1"
     public static let savedThemesDefaultsKey = "ios.savedKeyboardThemes.v1"
+    public static let activeSavedThemeDefaultsKey = "ios.activeSavedThemeID"
     public static let themeBackgroundImageFileName = "theme-background.img"
 
     public static let liveConversionKey = "LiveConversion"
@@ -141,6 +142,21 @@ public final class CoreConfig: @unchecked Sendable {
     public static func saveSavedThemes(_ themes: [SavedKeyboardTheme]) {
         if let data = try? JSONEncoder().encode(themes) {
             sharedDefaults.set(data, forKey: savedThemesDefaultsKey)
+        }
+        _ = sharedDefaults.synchronize()
+    }
+
+    /// 適用中の保存済みテーマの ID。
+    public static func loadActiveSavedThemeID() -> String? {
+        _ = sharedDefaults.synchronize()
+        return sharedDefaults.string(forKey: activeSavedThemeDefaultsKey)
+    }
+
+    public static func saveActiveSavedThemeID(_ id: String?) {
+        if let id {
+            sharedDefaults.set(id, forKey: activeSavedThemeDefaultsKey)
+        } else {
+            sharedDefaults.removeObject(forKey: activeSavedThemeDefaultsKey)
         }
         _ = sharedDefaults.synchronize()
     }

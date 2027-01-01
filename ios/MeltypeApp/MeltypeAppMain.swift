@@ -42,6 +42,12 @@ final class SettingsViewModel: ObservableObject {
     @Published var themeBackgroundImage: UIImage?
     @Published var themeBackgroundCroppedImage: UIImage?
     @Published var savedThemes: [SavedKeyboardTheme] = []
+    /// 適用中の保存済みテーマ。ホームの一覧で光らせるのに使う。
+    @Published var activeSavedThemeID: String? = nil
+    /// テーマ設定で編集中の保存済みテーマ。nil は新しいテーマを追加している最中。
+    @Published var editingSavedThemeID: String? = nil
+    /// 編集画面を閉じたあと、そのテーマのサムネイルだけを読み直すための番号。
+    @Published var savedThemeThumbnailRevisions: [String: Int] = [:]
 
     @Published var liveConversion: Bool
     @Published var hapticsEnabled: Bool
@@ -106,7 +112,16 @@ final class SettingsViewModel: ObservableObject {
             self.themeBackgroundImage = nil
             self.themeBackgroundCroppedImage = nil
         }
-        self.savedThemes = CoreConfig.loadSavedThemes()
+        let loadedSavedThemes = CoreConfig.loadSavedThemes()
+        self.savedThemes = loadedSavedThemes
+        let storedActiveID = CoreConfig.loadActiveSavedThemeID()
+        let validActiveID = storedActiveID.flatMap { id in
+            loadedSavedThemes.contains(where: { $0.id == id }) ? id : nil
+        }
+        self.activeSavedThemeID = validActiveID
+        if storedActiveID != validActiveID {
+            CoreConfig.saveActiveSavedThemeID(validActiveID)
+        }
 
         self.liveConversion = config.boolean(forKey: "LiveConversion") ?? true
         self.hapticsEnabled = CoreConfig.hapticsEnabled
@@ -223,6 +238,10 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func updateTheme(_ nextTheme: KeyboardTheme) {
+        applyThemeUpdate(nextTheme, syncSavedTheme: true)
+    }
+
+    private func applyThemeUpdate(_ nextTheme: KeyboardTheme, syncSavedTheme: Bool) {
         let previous = theme
         var next = nextTheme
         if next.keyboardHeightScale != previous.keyboardHeightScale,
@@ -246,6 +265,60 @@ final class SettingsViewModel: ObservableObject {
                 themeBackgroundCroppedImage = nil
             }
         }
+        if syncSavedTheme {
+            syncEditingSavedTheme(next)
+        }
+    }
+
+    private func setActiveSavedThemeID(_ id: String?) {
+        if activeSavedThemeID != id {
+            activeSavedThemeID = id
+            CoreConfig.saveActiveSavedThemeID(id)
+        }
+    }
+
+    /// 編集中の保存済みテーマに、今のテーマの内容 (名前以外) を書き戻す。
+    private func syncEditingSavedTheme(_ next: KeyboardTheme) {
+        guard let id = editingSavedThemeID,
+              let index = savedThemes.firstIndex(where: { $0.id == id }) else { return }
+        var updated = next
+        let existingFileName = savedThemes[index].theme.backgroundImageFileName
+        if next.backgroundImageFileName != nil {
+            if let existingFileName, existingFileName.hasPrefix("saved-theme-") {
+                updated.backgroundImageFileName = existingFileName
+            } else {
+                updated.backgroundImageFileName = CoreConfig.savedThemeBackgroundImageFileName(id: id)
+            }
+        } else {
+            if let existingFileName, existingFileName.hasPrefix("saved-theme-") {
+                let url = CoreConfig.resolveDataDirectory(hasFullAccess: true).appendingPathComponent(existingFileName)
+                try? FileManager.default.removeItem(at: url)
+            }
+            updated.backgroundImageFileName = nil
+        }
+        savedThemes[index].theme = updated
+        CoreConfig.saveSavedThemes(savedThemes)
+    }
+
+    /// 新しいテーマを追加する編集を始める。今のテーマを元にする。
+    func beginAddingTheme() {
+        editingSavedThemeID = nil
+        setActiveSavedThemeID(nil)
+    }
+
+    /// 保存したテーマを読み込み、そのテーマの編集を始める。
+    func beginEditingSavedTheme(_ saved: SavedKeyboardTheme) {
+        let target = savedThemes.first(where: { $0.id == saved.id }) ?? saved
+        editingSavedThemeID = target.id
+        setActiveSavedThemeID(target.id)
+        applySavedThemeToActive(target)
+    }
+
+    func finishThemeEditing() {
+        if let id = editingSavedThemeID {
+            savedThemeThumbnailRevisions[id, default: 0] &+= 1
+        }
+        editingSavedThemeID = nil
     }
 
     @discardableResult
@@ -257,6 +330,17 @@ final class SettingsViewModel: ObservableObject {
         guard let image = UIImage(data: data) else {
             errorMessage = "画像を読み込めませんでした。"
             return false
+        }
+        // 保存済みテーマを編集中なら、そのテーマ専用の背景画像も更新する。
+        if let editingID = editingSavedThemeID {
+            let directory = CoreConfig.resolveDataDirectory(hasFullAccess: true)
+            let savedFileName = CoreConfig.savedThemeBackgroundImageFileName(id: editingID)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: directory.appendingPathComponent(savedFileName), options: .atomic)
+            } catch {
+                // 背景画像の保存に失敗しても、テーマ本体の設定は続けられるようにする。
+            }
         }
         var next = theme
         next.backgroundMode = .image
@@ -304,25 +388,37 @@ final class SettingsViewModel: ObservableObject {
         }
         savedThemes.append(SavedKeyboardTheme(id: id, name: name, theme: savedTheme))
         CoreConfig.saveSavedThemes(savedThemes)
+        setActiveSavedThemeID(id)
         errorMessage = nil
         return true
     }
 
+    /// 編集中の保存済みテーマの名前を変える (テーマ設定画面の名前欄から呼ぶ)。
     @discardableResult
-    func renameSavedTheme(_ saved: SavedKeyboardTheme, to rawName: String) -> Bool {
+    func updateEditingSavedThemeName(_ rawName: String) -> Bool {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             errorMessage = "テーマの名前を入力してください。"
             return false
         }
-        guard let index = savedThemes.firstIndex(where: { $0.id == saved.id }) else { return false }
-        savedThemes[index].name = name
-        CoreConfig.saveSavedThemes(savedThemes)
+        guard let id = editingSavedThemeID,
+              let index = savedThemes.firstIndex(where: { $0.id == id }) else { return false }
+        if savedThemes[index].name != name {
+            savedThemes[index].name = name
+            CoreConfig.saveSavedThemes(savedThemes)
+        }
         errorMessage = nil
         return true
     }
 
     func loadSavedTheme(_ saved: SavedKeyboardTheme) {
+        let target = savedThemes.first(where: { $0.id == saved.id }) ?? saved
+        editingSavedThemeID = nil
+        setActiveSavedThemeID(target.id)
+        applySavedThemeToActive(target)
+    }
+
+    private func applySavedThemeToActive(_ saved: SavedKeyboardTheme) {
         let directory = CoreConfig.resolveDataDirectory(hasFullAccess: true)
         var next = saved.theme
         if let fileName = next.backgroundImageFileName, !fileName.isEmpty {
@@ -349,12 +445,15 @@ final class SettingsViewModel: ObservableObject {
             themeBackgroundImage = nil
             themeBackgroundCroppedImage = nil
         }
-        updateTheme(next)
+        applyThemeUpdate(next, syncSavedTheme: false)
     }
 
     func deleteSavedTheme(_ saved: SavedKeyboardTheme) {
         savedThemes.removeAll { $0.id == saved.id }
         CoreConfig.saveSavedThemes(savedThemes)
+        if activeSavedThemeID == saved.id {
+            setActiveSavedThemeID(nil)
+        }
         if let fileName = saved.theme.backgroundImageFileName, fileName.hasPrefix("saved-theme-") {
             let url = CoreConfig.resolveDataDirectory(hasFullAccess: true).appendingPathComponent(fileName)
             try? FileManager.default.removeItem(at: url)
@@ -457,10 +556,21 @@ final class SettingsViewModel: ObservableObject {
     }
 }
 
+private enum ThemeEditorTarget: Identifiable {
+    case edit(SavedKeyboardTheme)
+    case add
+
+    var id: String {
+        switch self {
+        case .edit(let saved): "edit-\(saved.id)"
+        case .add: "add"
+        }
+    }
+}
+
 struct MainSettingsView: View {
     @StateObject private var model = SettingsViewModel()
-    @State private var editingSavedTheme: SavedKeyboardTheme?
-    @State private var editingSavedThemeName = ""
+    @State private var themeEditorTarget: ThemeEditorTarget?
 
     private func boolBinding(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, Bool>, key: String) -> Binding<Bool> {
         Binding(
@@ -506,43 +616,32 @@ struct MainSettingsView: View {
                     TextField("ここをタップして Meltype に切り替え", text: $model.sampleText)
                 }
 
-                Section("保存したテーマ") {
-                    if model.savedThemes.isEmpty {
-                        Text("保存したテーマはまだありません。「テーマ・背景・キー配置」で名前を付けて保存できます。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .top, spacing: 14) {
-                                ForEach(model.savedThemes) { saved in
-                                    SavedThemeCard(
-                                        saved: saved,
-                                        onApply: { model.loadSavedTheme(saved) },
-                                        onEdit: {
-                                            editingSavedTheme = saved
-                                            editingSavedThemeName = saved.name
-                                        },
-                                        onDelete: { model.deleteSavedTheme(saved) }
-                                    )
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                        }
-                        .listRowInsets(EdgeInsets())
-                        Text("タップでテーマを反映、右上の「…」から名前の編集と削除ができます。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
                 Section("テーマ") {
-                    NavigationLink {
-                        ThemeSettingsView(model: model)
-                    } label: {
-                        Label("テーマ・背景・キー配置", systemImage: "paintpalette")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(model.savedThemes) { saved in
+                                SavedThemeCard(
+                                    saved: saved,
+                                    isActive: model.activeSavedThemeID == saved.id,
+                                    reloadToken: model.savedThemeThumbnailRevisions[saved.id] ?? 0,
+                                    onApply: { model.loadSavedTheme(saved) },
+                                    onEdit: {
+                                        model.beginEditingSavedTheme(saved)
+                                        themeEditorTarget = .edit(saved)
+                                    },
+                                    onDelete: { model.deleteSavedTheme(saved) }
+                                )
+                            }
+                            AddThemeCard {
+                                model.beginAddingTheme()
+                                themeEditorTarget = .add
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                     }
-                    Text("背景 (単色・グラデーション・画像)、キーの色と枠線、ポップアップ、キーボードの高さ、キーの配置を変えられます。変更したら「テーマ名」を付けて保存できます。")
+                    .listRowInsets(EdgeInsets())
+                    Text("タップでテーマを反映、右上の「…」から編集・削除、右端の「＋」からテーマを追加できます。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -681,26 +780,17 @@ struct MainSettingsView: View {
             .onAppear {
                 model.reloadKeyCount()
             }
-            .alert(
-                "テーマ名を編集",
-                isPresented: Binding(
-                    get: { editingSavedTheme != nil },
-                    set: { if !$0 { editingSavedTheme = nil } }
-                )
-            ) {
-                TextField("テーマ名", text: $editingSavedThemeName)
-                Button("キャンセル", role: .cancel) {
-                    editingSavedTheme = nil
-                }
-                Button("保存") {
-                    if let target = editingSavedTheme {
-                        _ = model.renameSavedTheme(target, to: editingSavedThemeName)
+            .fullScreenCover(item: $themeEditorTarget, onDismiss: {
+                model.finishThemeEditing()
+            }) { target in
+                NavigationStack {
+                    switch target {
+                    case .edit(let saved):
+                        ThemeSettingsView(model: model, initialThemeName: saved.name)
+                    case .add:
+                        ThemeSettingsView(model: model, initialThemeName: "")
                     }
-                    editingSavedTheme = nil
                 }
-                .disabled(editingSavedThemeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } message: {
-                Text("保存したテーマの名前を変更します。")
             }
         }
     }

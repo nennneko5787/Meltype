@@ -9,15 +9,25 @@ import UIKit
 
 struct ThemeSettingsView: View {
     @ObservedObject var model: SettingsViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var themeName: String
     @State private var photoItem: PhotosPickerItem?
     @State private var photoError: String?
     @State private var previewLayout: LayoutId = .romaji
     @State private var previewOriginLayout: LayoutId = .romaji
     @State private var previewShift: ShiftMode = .off
-    @State private var newThemeName = ""
     @State private var themeSaveMessage: String?
     @State private var showingCropEditor = false
     @State private var showingLayoutEditor = false
+
+    init(model: SettingsViewModel, initialThemeName: String) {
+        self.model = model
+        _themeName = State(initialValue: initialThemeName)
+    }
+
+    private var isEditingSavedTheme: Bool {
+        model.editingSavedThemeID != nil
+    }
 
     private func themeBinding<T>(_ keyPath: WritableKeyPath<KeyboardTheme, T>) -> Binding<T> {
         Binding(
@@ -98,6 +108,32 @@ struct ThemeSettingsView: View {
 
     var body: some View {
         Form {
+            Section("テーマ名") {
+                TextField("テーマ名", text: $themeName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if isEditingSavedTheme {
+                    if themeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("テーマ名は空にできません。")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("名前を変えるとホームの一覧の表示も変わります。色・背景・キー配置などの変更は自動で保存されます。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("テーマ名を入力して、右上の「保存」でホームの一覧に追加します。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let themeSaveMessage {
+                        Text(themeSaveMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+
             Section("プリセット") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -160,24 +196,6 @@ struct ThemeSettingsView: View {
                         )
                 }
                 .padding(.vertical, 4)
-            }
-
-            Section("テーマの保存") {
-                TextField("テーマ名", text: $newThemeName)
-                Button("この名前で保存") {
-                    if model.saveCurrentTheme(named: newThemeName) {
-                        let savedName = newThemeName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        newThemeName = ""
-                        themeSaveMessage = "「\(savedName)」として保存しました。ホームのテーマ一覧に追加されます。"
-                    } else {
-                        themeSaveMessage = model.errorMessage
-                    }
-                }
-                if let themeSaveMessage {
-                    Text(themeSaveMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Section("背景") {
@@ -332,7 +350,29 @@ struct ThemeSettingsView: View {
                 }
             }
         }
-        .navigationTitle("テーマとキー配置")
+        .navigationTitle(isEditingSavedTheme ? "テーマを編集" : "テーマを追加")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("閉じる") { dismiss() }
+            }
+            if !isEditingSavedTheme {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        if model.saveCurrentTheme(named: themeName) {
+                            dismiss()
+                        } else {
+                            themeSaveMessage = model.errorMessage
+                        }
+                    }
+                    .disabled(themeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .onChange(of: themeName) { newName in
+            guard model.editingSavedThemeID != nil else { return }
+            _ = model.updateEditingSavedThemeName(newName)
+        }
         .fullScreenCover(isPresented: $showingCropEditor) {
             NavigationStack {
                 BackgroundCropEditorView(model: model)

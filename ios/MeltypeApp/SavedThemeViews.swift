@@ -9,6 +9,7 @@ import UIKit
 /// 保存したテーマのサムネイル (実際のキーボードのプレビュー)。
 struct SavedThemeThumbnail: View {
     let saved: SavedKeyboardTheme
+    let reloadToken: Int
     @State private var backgroundImage: UIImage?
 
     var body: some View {
@@ -34,6 +35,8 @@ struct SavedThemeThumbnail: View {
             )
             .onAppear { loadImage() }
             .onChange(of: saved.id) { _ in loadImage() }
+            .onChange(of: saved.theme.backgroundImageFileName) { _ in loadImage() }
+            .onChange(of: reloadToken) { _ in loadImage() }
     }
 
     private func loadImage() {
@@ -53,6 +56,8 @@ struct SavedThemeThumbnail: View {
 /// ホームに横並びで表示する、保存したテーマのカード。タップで反映、三本点から編集・削除。
 struct SavedThemeCard: View {
     let saved: SavedKeyboardTheme
+    let isActive: Bool
+    let reloadToken: Int
     let onApply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -61,7 +66,7 @@ struct SavedThemeCard: View {
         ZStack(alignment: .topTrailing) {
             Button(action: onApply) {
                 VStack(alignment: .leading, spacing: 8) {
-                    SavedThemeThumbnail(saved: saved)
+                    SavedThemeThumbnail(saved: saved, reloadToken: reloadToken)
                         .frame(width: 240)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(saved.name)
@@ -77,17 +82,37 @@ struct SavedThemeCard: View {
                 .padding(10)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        .fill(isActive ? Color.accentColor.opacity(0.10) : Color(uiColor: .secondarySystemGroupedBackground))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                        .stroke(
+                            isActive ? Color.accentColor : Color.secondary.opacity(0.25),
+                            lineWidth: isActive ? 2.5 : 1
+                        )
                 )
-                .shadow(color: .black.opacity(0.08), radius: 5, x: 0, y: 2)
+                .shadow(
+                    color: isActive ? Color.accentColor.opacity(0.55) : .black.opacity(0.08),
+                    radius: isActive ? 8 : 5,
+                    x: 0,
+                    y: isActive ? 0 : 2
+                )
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(saved.name) のテーマを適用")
+            .overlay(alignment: .topLeading) {
+                if isActive {
+                    Label("適用中", systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.accentColor))
+                        .padding(16)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityLabel(isActive ? "\(saved.name) のテーマ (適用中)" : "\(saved.name) のテーマを適用")
 
             Menu {
                 Button {
@@ -113,5 +138,34 @@ struct SavedThemeCard: View {
             .padding(16)
             .accessibilityLabel("\(saved.name) のメニュー")
         }
+    }
+}
+
+/// テーマ一覧の一番右にある、新しいテーマを追加するカード。
+struct AddThemeCard: View {
+    let onAdd: () -> Void
+
+    var body: some View {
+        Button(action: onAdd) {
+            VStack(spacing: 10) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 38))
+                Text("テーマを追加")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(Color.accentColor)
+            .frame(width: 140, height: 224)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("テーマを追加")
     }
 }
