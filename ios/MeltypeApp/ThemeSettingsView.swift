@@ -180,7 +180,6 @@ struct ThemeSettingsView: View {
                                 enterLabel: "改行",
                                 needsGlobeKey: true,
                                 shiftMode: previewShift,
-                                keyCounts: model.keyCountMode == "Count" ? model.keyCounts : [:],
                                 onAction: handlePreviewAction,
                                 onSecondaryText: { text in
                                     model.sampleText += text

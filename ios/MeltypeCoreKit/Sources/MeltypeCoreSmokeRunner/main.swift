@@ -103,8 +103,8 @@ struct MeltypeCoreSmokeRunner {
             try adapter.apply(json: reply, to: proxy)
         }
 
-        guard proxy.marked == "こんにちは" else {
-            writeStderr("Unexpected marked text: \(String(describing: proxy.marked))\n")
+        guard adapter.shownComposing == "こんにちは" && proxy.marked == nil else {
+            writeStderr("Unexpected composing text: \(String(describing: adapter.shownComposing))\n")
             Foundation.exit(1)
         }
 
@@ -122,6 +122,6 @@ struct MeltypeCoreSmokeRunner {
             Foundation.exit(1)
         }
 
-        print("MeltypeCoreSmokeRunner passed (marked='\(proxy.marked ?? "")', userdict=\(addRes.words?.count ?? 0) words)")
+        print("MeltypeCoreSmokeRunner passed (composing='\(adapter.shownComposing)', userdict=\(addRes.words?.count ?? 0) words)")
     }
 }

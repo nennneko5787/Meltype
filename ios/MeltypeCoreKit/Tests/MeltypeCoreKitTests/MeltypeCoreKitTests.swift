@@ -388,7 +388,7 @@ struct MeltypeCoreKitTests {
     }
 
     @MainActor
-    @Test("CoreInputAdapter applies setMarkedText, clause selection range, and commits")
+    @Test("CoreInputAdapter applies composing text as plain text and commits")
     func coreInputAdapterAppliesMarkedTextAndCommits() throws {
         let proxy = MockTextProxy()
         proxy.before = "先頭:"
@@ -417,8 +417,9 @@ struct MeltypeCoreKitTests {
         """
         let consumed = try adapter.apply(json: composingJSON, to: proxy)
         #expect(consumed)
-        #expect(proxy.marked == "今日は天気")
-        #expect(proxy.markedSelectedRange == NSRange(location: 3, length: 2))
+        #expect(proxy.marked == nil)
+        #expect(proxy.before == "先頭:今日は天気")
+        #expect(adapter.shownComposing == "今日は天気")
         #expect(adapter.candidates.map(\.label) == ["天気", "転機"])
         #expect(adapter.selectedCandidateIndex == 0)
 
@@ -489,7 +490,7 @@ struct MeltypeCoreKitTests {
         #expect(proxy.beforeReadCount == 1)
         #expect(proxy.afterReadCount == 1)
 
-        // 自分の setMarkedText による非同期 textDidChange はローカル生成スナップショットで吸収される
+        // 自分の未確定文字列の更新による非同期 textDidChange はローカル生成スナップショットで吸収される
         #expect(adapter.consumeOwnTextChange(from: proxy))
 
         // 確定後はキャッシュが無効化され、次の fieldFacts で最新の前後文脈が再読込される
@@ -530,6 +531,50 @@ struct MeltypeCoreKitTests {
     }
 
     @MainActor
+    @Test("CoreInputAdapter moves committed clauses into the cached before context")
+    func coreInputAdapterPartialCommitUpdatesContext() throws {
+        let proxy = MockTextProxy()
+        proxy.before = "前文"
+        proxy.after = "後文"
+        let adapter = CoreInputAdapter()
+        _ = adapter.fieldFacts(from: proxy)
+
+        let typingJSON = """
+        {
+          "version": 1,
+          "state": { "languageMode": "Japanese" },
+          "result": {
+            "consumed": true,
+            "commits": [],
+            "view": { "text": "今日は天気", "converting": true, "clauses": ["今日は", "天気"], "selectedClause": 0, "caretBack": 0, "candidates": null }
+          }
+        }
+        """
+        try adapter.apply(json: typingJSON, to: proxy)
+        #expect(proxy.before == "前文今日は天気")
+        #expect(adapter.consumeOwnTextChange(from: proxy))
+
+        let partial = """
+        {
+          "version": 1,
+          "state": { "languageMode": "Japanese" },
+          "result": {
+            "consumed": true,
+            "commits": [{ "text": "今日は", "moveCaretBack": 0 }],
+            "view": { "text": "天気", "converting": true, "clauses": ["天気"], "selectedClause": 0, "caretBack": 0, "candidates": null }
+          }
+        }
+        """
+        try adapter.apply(json: partial, to: proxy)
+        #expect(proxy.before == "前文今日は天気")
+        #expect(adapter.shownComposing == "天気")
+        let facts = adapter.fieldFacts(from: proxy)
+        #expect(facts.before == "前文今日は")
+        #expect(facts.after == "後文")
+        #expect(facts.composing)
+    }
+
+    @MainActor
     @Test("CoreInputAdapter drops external composition and lets a tap select a clause")
     func coreInputAdapterExternalCompositionAndClauseTap() throws {
         let proxy = MockTextProxy()
@@ -556,26 +601,43 @@ struct MeltypeCoreKitTests {
         }
         """
         try adapter.apply(json: convertingJSON, to: proxy)
+        #expect(proxy.before == "前文今日は天気")
+        #expect(proxy.marked == nil)
         #expect(adapter.consumeOwnTextChange(from: proxy))
         // 同じ自分の編集が textDidChange と selectionDidChange の両方に届いても自分の編集として扱う
         #expect(adapter.consumeOwnTextChange(from: proxy))
 
         // 入力欄のカーソルが変換中の文節の中を指すときは、その文節の番号を返す
-        proxy.markedCursorUTF16 = 4
+        // 「前文」の後ろの「今日は天気」の 4 文字目 (「天」の後ろ、「気」の前) にタップした
+        proxy.before = "前文今日は天"
+        proxy.after = "気"
         #expect(!adapter.consumeOwnTextChange(from: proxy))
+        #expect(adapter.compositionCaretOffset(from: proxy) == 4)
         #expect(adapter.clauseIndexAtCaret(from: proxy) == 1)
-        proxy.markedCursorUTF16 = 1
+        proxy.before = "前文今"
+        proxy.after = "日は天気"
+        #expect(adapter.compositionCaretOffset(from: proxy) == 1)
         #expect(adapter.clauseIndexAtCaret(from: proxy) == 0)
         // selectedText があるときは、境界の位置でも選択している文節を選ぶ
-        proxy.markedCursorUTF16 = 3
+        proxy.before = "前文今日は"
+        proxy.after = "天気"
         proxy.selection = "天気"
+        #expect(adapter.compositionCaretOffset(from: proxy) == 3)
         #expect(adapter.clauseIndexAtCaret(from: proxy) == 1)
+
+        // 文節を選んだあとはカーソルを未確定文字列の末尾に戻せる
+        proxy.before = "前文今日は天"
+        proxy.after = "気"
+        proxy.selection = nil
+        adapter.restoreCompositionContext()
+        adapter.moveCaretToEndOfComposition(from: proxy, offset: 4)
+        #expect(proxy.before == "前文今日は天気")
+        #expect(proxy.after == "")
+        #expect(adapter.consumeOwnTextChange(from: proxy))
 
         // アプリが入力欄を空にした (Discord のメッセージ送信など) ときは、古い未確定文字列を残さない
         proxy.before = ""
-        proxy.marked = nil
         proxy.after = ""
-        proxy.markedCursorUTF16 = nil
         proxy.selection = nil
         #expect(!adapter.consumeOwnTextChange(from: proxy))
         adapter.finishComposingExternally(from: proxy)

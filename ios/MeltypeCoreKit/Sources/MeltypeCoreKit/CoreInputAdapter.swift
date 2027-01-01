@@ -169,15 +169,17 @@ public final class CoreInputAdapter {
         hasCachedContext = true
     }
 
-    /// 未確定の変換中の表示で、入力欄のカーソル (文節のタップ) が指す文節の番号。
-    /// 入力欄の文脈からカーソル位置を求められないときは null。
-    public func clauseIndexAtCaret(from proxy: TextDocumentProxyControlling?) -> Int? {
-        guard let proxy, let view = latestView, view.converting, !view.clauses.isEmpty,
-              isComposing, let rawBefore = proxy.documentContextBeforeInput,
-              let offset = markedCaretUTF16Offset(rawBefore) else { return nil }
+    /// 入力欄のカーソルが未確定文字列 (shownComposing) の中の何文字目 (UTF-16) にあるか。
+    /// 未確定文字列の外・入力欄を読めないときは null。
+    public func compositionCaretOffset(from proxy: TextDocumentProxyControlling?) -> Int? {
+        guard isComposing, let proxy, let rawBefore = proxy.documentContextBeforeInput else { return nil }
+        return markedCaretUTF16Offset(rawBefore)
+    }
+
+    /// 変換中の表示で、offset (未確定文字列の中の UTF-16 の位置) が指す文節の番号。
+    public func clauseIndex(atOffset offset: Int, selectedText: String? = nil) -> Int? {
+        guard let view = latestView, view.converting, !view.clauses.isEmpty else { return nil }
         let clauses = view.clauses
-        let selectedText = proxy.selectedText
-        // 変換中の表示で選択している文節 (setMarkedText の selectedRange) は、selectedText で確かめる
         if let selectedText, !selectedText.isEmpty {
             var total = 0
             var firstMatch: Int?
@@ -208,6 +210,23 @@ public final class CoreInputAdapter {
         return nil
     }
 
+    /// 入力欄のカーソル (文節のタップ) が指す文節の番号。入力欄の文脈から求められないときは null。
+    public func clauseIndexAtCaret(from proxy: TextDocumentProxyControlling?) -> Int? {
+        guard let off = compositionCaretOffset(from: proxy) else { return nil }
+        return clauseIndex(atOffset: off, selectedText: proxy?.selectedText)
+    }
+
+    /// 未確定文字列の中のカーソルを、文節のタップのあとで未確定文字列の末尾へ戻す。
+    public func moveCaretToEndOfComposition(from proxy: TextDocumentProxyControlling?, offset: Int) {
+        guard let proxy else { return }
+        let remaining = max(0, shownComposing.utf16.count - offset)
+        if remaining > 0 {
+            proxy.adjustTextPosition(byCharacterOffset: remaining)
+        }
+        // 文脈キャッシュは呼び出し側が戻している。カーソル移動の通知は自分の編集として覚える。
+        appendExpectedSnapshot(Self.captureSnapshot(from: proxy))
+    }
+
     /// 入力欄のカーソルが未確定文字列 (shownComposing) の中の何文字目 (UTF-16) にあるか。
     private func markedCaretUTF16Offset(_ rawBefore: String) -> Int? {
         let raw = rawBefore as NSString
@@ -215,6 +234,7 @@ public final class CoreInputAdapter {
         let rawLength = raw.length
         let markedLength = marked.length
         if rawLength >= markedLength && raw.hasSuffix(shownComposing) { return markedLength }
+        if rawLength <= markedLength && marked.hasPrefix(rawBefore) { return rawLength }
         guard let before = compositionBefore ?? cachedBefore else { return nil }
         let base = before as NSString
         let baseLength = base.length
@@ -226,7 +246,10 @@ public final class CoreInputAdapter {
             }
             let remaining = rawLength - prefixLength
             let compare = min(baseLength, remaining)
-            if baseLength > 0 && compare == 0 { continue }
+            if baseLength > 0 && compare == 0 {
+                if remaining == 0 && rawLength == prefixLength { return prefixLength }
+                continue
+            }
             if compare == 0 { return prefixLength }
             let rawPart = raw.substring(with: NSRange(location: remaining - compare, length: compare))
             let basePart = base.substring(with: NSRange(location: baseLength - compare, length: compare))
@@ -319,71 +342,62 @@ public final class CoreInputAdapter {
     @discardableResult
     public func apply(output: ImeOutput, to proxy: TextDocumentProxyControlling?) -> Bool {
         let result = output.result
+        let viewText = result.view?.text ?? ""
+        let newComposing = result.view != nil ? viewText : ""
+        let commitsText = result.commits.reduce(into: "") { $0 += $1.text }
+        let newDocumentText = commitsText + newComposing
         if let proxy {
+            let oldText = shownComposing
             var changed = false
-            for commit in result.commits {
-                if isComposing {
-                    proxy.setMarkedText(commit.text, selectedRange: NSRange(location: commit.text.utf16.count, length: 0))
-                    proxy.unmarkText()
-                    shownComposing = ""
-                } else if !commit.text.isEmpty {
-                    proxy.insertText(commit.text)
+            if oldText != newDocumentText {
+                // 未確定文字列も通常の文字として入力欄に入れる (iOS の marked text はタップすると
+                // 入力欄から消え、カーソルや選択の変化も通知されないため)。
+                let oldChars = Array(oldText)
+                let newChars = Array(newDocumentText)
+                var prefix = 0
+                while prefix < oldChars.count && prefix < newChars.count && oldChars[prefix] == newChars[prefix] {
+                    prefix += 1
                 }
-                changed = true
-
-                if commit.moveCaretBack > 0 {
-                    proxy.adjustTextPosition(byCharacterOffset: -commit.moveCaretBack)
-                }
-            }
-
-            if let view = result.view, !view.text.isEmpty {
-                // 同じ表示のときは入力欄に書き直さない (CaretMoved などが選択位置・変換中の選択を乱さない)
-                if shownComposing != view.text || latestView != view {
-                    let selectedRange = Self.markedSelectedRange(for: view)
-                    proxy.setMarkedText(view.text, selectedRange: selectedRange)
-                    shownComposing = view.text
+                let deleteCount = oldChars.count - prefix
+                if deleteCount > 0 {
+                    for _ in 0..<deleteCount { proxy.deleteBackward() }
                     changed = true
                 }
-            } else if isComposing {
-                proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
-                proxy.unmarkText()
-                shownComposing = ""
+                if prefix < newChars.count {
+                    proxy.insertText(String(newChars[prefix...]))
+                    changed = true
+                }
+            }
+            let caretBack = result.commits.reduce(0) { $0 + max(0, $1.moveCaretBack) }
+            if caretBack > 0 {
+                proxy.adjustTextPosition(byCharacterOffset: -caretBack)
                 changed = true
             }
+            if !commitsText.isEmpty && hasCachedContext {
+                // 一部の文節だけを確定したときは、確定した文字が文脈の前に入る
+                if let base = cachedBefore {
+                    let updated = String((base + commitsText).suffix(Self.beforeMaxLength))
+                    cachedBefore = updated
+                    compositionBefore = updated
+                }
+            }
+            shownComposing = newComposing
             if changed {
-                // 確定がない純粋な未確定更新かつ文脈キャッシュがあるときは XPC を呼ばずに期待スナップショットを作る
-                if result.commits.isEmpty && hasCachedContext {
+                // 文脈キャッシュがあるときは XPC を呼ばずに期待スナップショットを作る
+                if hasCachedContext && caretBack == 0 && (result.commits.isEmpty || cachedBefore != nil) {
                     recordOwnComposingEditLocally()
                 } else {
                     recordOwnEdit(from: proxy)
                 }
             }
         } else {
-            shownComposing = result.view?.text ?? ""
+            shownComposing = newComposing
         }
 
         latestView = (result.view?.text.isEmpty == false) ? result.view : nil
         isJapanese = (output.state.languageMode == .japanese)
         refreshCandidates()
         return result.consumed
-    }
-
-    /// Marked Text 内で選択文節またはキャレット位置を示す UTF-16 NSRange を計算する。
-    public static func markedSelectedRange(for view: ImeView) -> NSRange {
-        let totalUTF16 = view.text.utf16.count
-        if view.converting, !view.clauses.isEmpty,
-           view.selectedClause >= 0, view.selectedClause < view.clauses.count {
-            var offset = 0
-            for i in 0..<view.selectedClause {
-                offset += view.clauses[i].utf16.count
-            }
-            let length = view.clauses[view.selectedClause].utf16.count
-            if offset + length <= totalUTF16 {
-                return NSRange(location: offset, length: length)
-            }
-        }
-        let caretLocation = max(0, totalUTF16 - max(0, view.caretBack))
-        return NSRange(location: caretLocation, length: 0)
     }
 
     private func refreshCandidates() {

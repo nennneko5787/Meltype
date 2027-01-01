@@ -222,29 +222,43 @@ final class KeyboardPresentationModel: ObservableObject {
     }
 
     /// 入力欄のタップ・選択の移動・アプリによる消去で、未確定の表示が外から変わったとき。
-    /// 変換中の未確定文字列の中の文節なら、その文節を選ぶ。それ以外は未確定の内容を表示のまま確定して、
-    /// 入力欄に古い未確定文字列を書き戻さない (アプリが入力欄を空にしたときは、捨てる)。
+    /// 未確定文字列の中なら、タップした位置の文節を選ぶ (変換していなければ文節選択に入る)。
+    /// 外なら未確定の内容をそのまま確定して、入力欄に古い未確定文字列を書き戻さない
+    /// (アプリが入力欄を空にしたときは、Core の未確定の内容だけを捨てる)。
     private func handleExternalComposingChange() {
-        if let target = adapter.clauseIndexAtCaret(from: proxyWrapper) {
-            let current = adapter.latestView?.selectedClause ?? 0
+        if let offset = adapter.compositionCaretOffset(from: proxyWrapper) {
+            let wasConverting = adapter.latestView?.converting == true
+            let selectedText = proxyWrapper?.selectedText
+            if !wasConverting && offset >= adapter.shownComposing.utf16.count {
+                adapter.restoreCompositionContext()
+                return
+            }
             adapter.restoreCompositionContext()
-            guard target != current, let session else { return }
-            let vk = target > current ? ImeEventFactory.vkRight : ImeEventFactory.vkLeft
-            for _ in 0..<abs(target - current) {
-                let event = ImeEventFactory.virtualKey(vk, shift: false, field: currentFacts())
-                _ = sendToCore(session: session, eventJSON: event)
+            // タップで文節を選んだあとも、続く操作 (次の文字・候補のタップ・確定) が未確定文字列の末尾から行えるようにする
+            adapter.moveCaretToEndOfComposition(from: proxyWrapper, offset: offset)
+            guard let session else { return }
+            if !wasConverting {
+                // 入力中に右矢印を送ると、Core は文節を区切って変換 (文節選択) に入る
+                let enter = ImeEventFactory.virtualKey(ImeEventFactory.vkRight, shift: false, field: currentFacts())
+                _ = sendToCore(session: session, eventJSON: enter)
                 if coreError { return }
-                sendKeyRelease(session: session, vk: vk)
+                sendKeyRelease(session: session, vk: ImeEventFactory.vkRight)
                 if coreError { return }
+                guard adapter.latestView?.converting == true else { return }
+            }
+            guard let target = adapter.clauseIndex(atOffset: offset, selectedText: selectedText) else { return }
+            let current = adapter.latestView?.selectedClause ?? 0
+            if target != current {
+                let vk = target > current ? ImeEventFactory.vkRight : ImeEventFactory.vkLeft
+                for _ in 0..<abs(target - current) {
+                    let event = ImeEventFactory.virtualKey(vk, shift: false, field: currentFacts())
+                    _ = sendToCore(session: session, eventJSON: event)
+                    if coreError { return }
+                    sendKeyRelease(session: session, vk: vk)
+                    if coreError { return }
+                }
             }
             return
-        }
-        let readable = !fieldPolicy.isPassword
-        let before = readable ? proxyWrapper?.documentContextBeforeInput : nil
-        let after = readable ? proxyWrapper?.documentContextAfterInput : nil
-        let cleared = readable && (before?.isEmpty == true) && (after?.isEmpty ?? true)
-        if !cleared {
-            proxyWrapper?.unmarkText()
         }
         adapter.finishComposingExternally(from: proxyWrapper)
         if let session {
