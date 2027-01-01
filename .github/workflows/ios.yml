@@ -8,7 +8,9 @@ on:
   pull_request:
     paths:
       - 'ios/**'
+      - 'src/Meltype.Core/**'
       - 'src/Meltype.Core.CApi/**'
+      - 'native/zenzai/zenzai.env'
       - '.github/workflows/ios.yml'
   push:
     branches: [main]
@@ -20,6 +22,7 @@ on:
       - 'src/Meltype.Core.CApi/**'
       - 'dictionaries/**'
       - 'native/mozc/**'
+      - 'native/zenzai/zenzai.env'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
@@ -52,6 +55,8 @@ jobs:
           xcodebuild -version
           swift --version
           dotnet --version
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          cmake --version
       - uses: ./.github/actions/build-dictionary
       - name: Host NativeAOT and Swift tests
         run: |
@@ -60,6 +65,10 @@ jobs:
           HOST_LIB="$(find ios/build -maxdepth 2 -type f -name 'MeltypeNative.dylib' -print -quit)"
           test -f "$HOST_LIB"
           MELTYPE_NATIVE_LIB="$PWD/$HOST_LIB" swift run --package-path ios/MeltypeCoreKit MeltypeCoreSmokeRunner
+      - name: Fetch Zenzai model (zenz-v3.2-xsmall)
+        run: bash ios/tools/fetch-zenz-xsmall.sh
+      - name: Build llama.cpp for iOS (in-process Zenzai)
+        run: bash ios/tools/build-llama-ios.sh
       - name: Build iOS NativeAOT XCFramework
         run: bash ios/tools/build-meltype-native.sh --ios
       - name: Install XcodeGen
@@ -90,6 +99,8 @@ jobs:
           test -d "$APP_PATH/PlugIns/MeltypeKeyboard.appex"
           test -d "$APP_PATH/Frameworks/MeltypeNative.framework"
           test -f "$APP_PATH/PlugIns/MeltypeKeyboard.appex/meltype.dic"
+          test -f "$APP_PATH/PlugIns/MeltypeKeyboard.appex/zenzai/model.gguf"
+          test -f "$APP_PATH/PlugIns/MeltypeKeyboard.appex/zenzai/ZENZAI-NOTICE.txt"
           mkdir -p ios/build/artifact
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" ios/build/artifact/MeltypeApp-iphonesimulator.zip
       - name: Build unsigned device app and package .ipa
@@ -112,6 +123,7 @@ jobs:
           test -d "$APP_PATH"
           test -d "$APP_PATH/PlugIns/MeltypeKeyboard.appex"
           test -d "$APP_PATH/Frameworks/MeltypeNative.framework"
+          test -f "$APP_PATH/PlugIns/MeltypeKeyboard.appex/zenzai/model.gguf"
           EXT_ID="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$APP_PATH/PlugIns/MeltypeKeyboard.appex/Info.plist")"
           test "$EXT_ID" = "com.apple.keyboard-service"
           rm -rf build/ipa-stage
@@ -125,4 +137,9 @@ jobs:
           path: |
             ios/build/artifact/*.zip
             ios/build/artifact/*.ipa
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: meltype-ios-llama
+          path: ios/build/llama/iphoneos/libmeltype_zenzai.a
           retention-days: 14

@@ -51,6 +51,10 @@ final class SettingsViewModel: ObservableObject {
     @Published var savedThemeThumbnailRevisions: [String: Int] = [:]
 
     @Published var liveConversion: Bool
+    /// 端末内 Zenzai (zenz-v3.2-xsmall) を使うか (実験的、既定 OFF)。
+    @Published var zenzaiEnabled: Bool
+    /// キーボード拡張が最後に書いた端末内 Zenzai の状態。
+    @Published var zenzaiStatus: String?
     @Published var hapticsEnabled: Bool
     @Published var autoDetection: Bool
     @Published var predictiveCandidates: Bool
@@ -126,6 +130,8 @@ final class SettingsViewModel: ObservableObject {
         }
 
         self.liveConversion = config.boolean(forKey: "LiveConversion") ?? true
+        self.zenzaiEnabled = config.zenzaiEnabled
+        self.zenzaiStatus = Self.loadZenzaiStatus(directory: dir)
         self.hapticsEnabled = CoreConfig.hapticsEnabled
         self.autoDetection = config.boolean(forKey: "AutoDetection") ?? true
         self.predictiveCandidates = config.boolean(forKey: "PredictiveCandidates") ?? true
@@ -163,6 +169,22 @@ final class SettingsViewModel: ObservableObject {
     func updateLiveConversion(_ enabled: Bool) {
         liveConversion = enabled
         setConfig(enabled, key: "LiveConversion")
+    }
+
+    func updateZenzai(_ enabled: Bool) {
+        zenzaiEnabled = enabled
+        config.zenzaiEnabled = enabled
+    }
+
+    func reloadZenzaiStatus() {
+        zenzaiStatus = Self.loadZenzaiStatus(directory: dataDir)
+    }
+
+    private static func loadZenzaiStatus(directory: URL) -> String? {
+        let url = directory.appendingPathComponent(CoreConfig.zenzaiStatusFileName)
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     func updateHaptics(_ enabled: Bool) {
@@ -656,6 +678,21 @@ struct MainSettingsView: View {
                     ))
                 }
 
+                Section("Zenzai (実験的)") {
+                    Toggle("端末内 Zenzai を使う", isOn: Binding(
+                        get: { model.zenzaiEnabled },
+                        set: { model.updateZenzai($0) }
+                    ))
+                    Text("zenz-v3.2-xsmall を端末内 (llama.cpp) で動かして、文脈を見て変換します。通信はしません。キーボードの「フルアクセスを許可」が必要で、メモリに余裕のある端末向けです。キーボードを開き直すと反映されます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let status = model.zenzaiStatus {
+                        Text("キーボードでの状態: \(status)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("英語 / 日本語の判定") {
                     Toggle("自動で判定する", isOn: boolBinding(\.autoDetection, key: "AutoDetection"))
                 }
@@ -812,10 +849,12 @@ struct MainSettingsView: View {
             .navigationTitle("Meltype")
             .onAppear {
                 model.reloadKeyCount()
+                model.reloadZenzaiStatus()
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     model.reloadKeyCount()
+                    model.reloadZenzaiStatus()
                 }
             }
             .fullScreenCover(item: $themeEditorTarget, onDismiss: {

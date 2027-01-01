@@ -87,11 +87,24 @@ targets:
           - "$(inherited)"
           - "@executable_path/Frameworks"
           - "@executable_path/../../Frameworks"
+        # 端末内 Zenzai の llama.cpp (ios/tools/build-llama-ios.sh が作る静的ライブラリ)
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]":
+          - "$(inherited)"
+          - "$(SRCROOT)/build/llama/iphoneos"
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]":
+          - "$(inherited)"
+          - "$(SRCROOT)/build/llama/iphonesimulator"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lmeltype_zenzai"
+          - "-lc++"
     dependencies:
       - package: MeltypeCoreKit
         product: MeltypeCoreKit
       - package: MeltypeCoreKit
         product: MeltypeKeyboardUI
+      - package: MeltypeCoreKit
+        product: CMeltypeBridge
     postBuildScripts:
       - name: Copy Meltype dictionary and notices
         basedOnDependencyAnalysis: false
@@ -110,3 +123,19 @@ targets:
           cp "$SRCROOT/../THIRD-PARTY-NOTICES.md" "$DEST/THIRD-PARTY-NOTICES.md"
           cp "$SRCROOT/../native/mozc/MOZC-LICENSE.txt" "$DEST/MOZC-LICENSE.txt"
           cp "$SRCROOT/../native/mozc/MOZC-UT-NOTICE.txt" "$DEST/MOZC-UT-NOTICE.txt"
+          # 端末内 Zenzai のモデルとライセンス (fetch-zenz-xsmall.sh が ios/build/cache に置く)
+          # shellcheck source=zenzai.env
+          source "$SRCROOT/zenzai.env"
+          # shellcheck source=../native/zenzai/zenzai.env
+          source "$SRCROOT/../native/zenzai/zenzai.env"
+          CACHE="${MELTYPE_ZENZ_MODEL_DIR:-$SRCROOT/build/cache}"
+          MODEL="$CACHE/$ZENZ_XSMALL_NAME"
+          if [[ ! -f "$MODEL" ]]; then
+            echo "error: 端末内 Zenzai のモデルがありません ($MODEL)。先に bash ios/tools/fetch-zenz-xsmall.sh を実行するか MELTYPE_ZENZ_MODEL_DIR を指定してください。" >&2
+            exit 1
+          fi
+          mkdir -p "$DEST/zenzai"
+          cp "$MODEL" "$DEST/zenzai/model.gguf"
+          cp "$CACHE/LICENSE-zenz.txt" "$DEST/zenzai/LICENSE-zenz.txt"
+          cp "$CACHE/LICENSE-llama.cpp.txt" "$DEST/zenzai/LICENSE-llama.cpp.txt"
+          cp "$CACHE/ZENZAI-NOTICE.txt" "$DEST/zenzai/ZENZAI-NOTICE.txt"

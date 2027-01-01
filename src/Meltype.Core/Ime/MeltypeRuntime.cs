@@ -197,7 +197,15 @@ public sealed class MeltypeRuntime : IDisposable
         // 強制終了された Meltype の llama-server は、Zenzai が OFF でも起動したときに終わらせる
         var records = ZenzaiConverter.ServerRecords(DataDirectory);
         ZenzaiConverter.EndStaleServers(records);
-        var zenzai = new ZenzaiHolder((server, model, device) => ZenzaiHolder.CreateAndWarmUp(server, model, device, records, _time), _time);
+        var zenzai = new ZenzaiHolder((server, model, device) =>
+        {
+            // iOS のキーボードは llama-server を別のプロセスで起動できないので、同じプロセスで動かす
+            // 端末内サーバーの URL を環境変数で渡す (ios/MeltypeKeyboard)。渡されたときはその場所に HTTP で頼む。
+            var endpoint = Environment.GetEnvironmentVariable("MELTYPE_ZENZAI_ENDPOINT");
+            return endpoint is { Length: > 0 } && Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+                ? new ZenzaiConverter(uri, _time)
+                : ZenzaiHolder.CreateAndWarmUp(server, model, device, records, _time);
+        }, _time);
         _converters.Add(zenzai);
         ZenzaiStatus = () => Settings.Current.UseZenzai ? zenzai.Status ?? "まだ起動していません (日本語を変換すると起動します)" : null;
         return new EngineConverter(Detector.Engine, () => Settings.Current is { UseZenzai: true } settings

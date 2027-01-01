@@ -48,6 +48,8 @@ public final class CoreConfig: @unchecked Sendable {
     public static let spaceWidthFull = "FullWidth"
 
     public static let hapticsDefaultsKey = "ios.hapticsEnabled"
+    /// キーボード拡張が書く、端末内 Zenzai サーバーの状態 (ポートや失敗の理由)。コンテナアプリの設定画面に出す。
+    public static let zenzaiStatusFileName = "zenzai-status.txt"
     public static let keyboardHeightScaleDefaultsKey = "ios.keyboardHeightScale"
     public static let minKeyboardHeightScale: Double = 0.80
     public static let maxKeyboardHeightScale: Double = 1.35
@@ -83,6 +85,17 @@ public final class CoreConfig: @unchecked Sendable {
     public var fullWidthSpace: Bool {
         get { string(forKey: Self.spaceWidthKey) == Self.spaceWidthFull }
         set { _ = set(newValue ? Self.spaceWidthFull : Self.spaceWidthStandard, forKey: Self.spaceWidthKey) }
+    }
+
+    /// 端末内 Zenzai (zenz-v3.2-xsmall) を使うか。iPhone 版は実験的機能なので既定は OFF。
+    /// Core の Settings.UseZenzai の既定は ON なので、値が無いときは false を書いてから読む。
+    public var zenzaiEnabled: Bool {
+        get {
+            if let value = boolean(forKey: "UseZenzai") { return value }
+            _ = set(false, forKey: "UseZenzai")
+            return false
+        }
+        set { _ = set(newValue, forKey: "UseZenzai") }
     }
 
     public static var hapticsEnabled: Bool {

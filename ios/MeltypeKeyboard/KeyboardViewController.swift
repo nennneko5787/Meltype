@@ -101,6 +101,16 @@ final class KeyboardPresentationModel: ObservableObject {
         try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
 
         let dictionaryDir = Bundle(for: KeyboardViewController.self).resourceURL ?? Bundle.main.resourceURL
+        // 端末内 Zenzai の設定を読み、Core の設定より先に既定 (OFF) を書いておく。
+        // 有効なら、Core の ZenzaiConverter が使うローカルサーバーの URL を環境変数に入れる。
+        let config = CoreConfig(directoryURL: dataDir)
+        let zenzaiRequested = config.zenzaiEnabled
+        ZenzaiInProcess.configure(
+            enabled: zenzaiRequested,
+            hasFullAccess: hasFullAccess,
+            dataDirectoryURL: dataDir,
+            resourcesURL: dictionaryDir
+        )
         let ok = MeltypeCoreSession.initializeProcessIfNeeded(
             dataDirectoryURL: dataDir,
             dictionaryDirectoryURL: dictionaryDir

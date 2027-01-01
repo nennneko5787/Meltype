@@ -33,6 +33,17 @@ Meltype のソースコード (このリポジトリ) には、次のものを�
 | [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf) (Zenzai のモデル) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (Miwa-Keita) | `Meltype.app/Contents/Resources/zenzai/` (ライセンス: `LICENSE-zenz.txt`) |
 | 設定アプリの UI ライブラリ: [Avalonia](https://github.com/AvaloniaUI/Avalonia) (DataGrid・ColorPicker を含む)・[FluentAvaloniaUI](https://github.com/amwx/FluentAvalonia)・[SkiaSharp・HarfBuzzSharp](https://github.com/mono/SkiaSharp) | MIT License (Avalonia: Copyright The AvaloniaUI Project。FluentAvaloniaUI: Copyright amwx。SkiaSharp・HarfBuzzSharp: Copyright Microsoft Corporation) | `Meltype Settings.app/Contents/MacOS/` (`MeltypeSettings` に組み込まれる。SkiaSharp・HarfBuzzSharp のネイティブライブラリは横の dylib) |
 
+## iOS 版 (ios/) に同梱するもの
+
+| 部品 | ライセンス | 使い方 |
+| --- | --- | --- |
+| .NET ランタイム (NativeAOT) | MIT License | `MeltypeNative.framework` に組み込まれる |
+| [Mozc](https://github.com/google/mozc) の辞書データ (`meltype.dic` に組み込み) | Windows 版と同じ | `MeltypeKeyboard.appex/meltype.dic` (ライセンス: `MOZC-LICENSE.txt`、Mozc-UT の辞書: `MOZC-UT-NOTICE.txt`) |
+| [Mozc](https://github.com/google/mozc) の品詞の表 (`native/mozc/src/data/rules`) | BSD-3-Clause (Copyright Google Inc.) | `MeltypeNative.framework` に組み込まれる |
+| [System.IO.Hashing](https://github.com/dotnet/runtime/tree/main/src/libraries/System.IO.Hashing) (xxHash を含む) | MIT License (Copyright (c) .NET Foundation and Contributors)。xxHash: BSD-2-Clause (Copyright (C) 2012-2021 Yann Collet) | `MeltypeNative.framework` に組み込まれる |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) (端末内 Zenzai の推論。CPU 版を静的ライブラリとして組み込む。版とハッシュは `native/zenzai/zenzai.env` で固定) | MIT License (Copyright The ggml authors) | `MeltypeKeyboard.appex` に組み込まれる (ライセンス: `zenzai/LICENSE-llama.cpp.txt`・`zenzai/ZENZAI-NOTICE.txt`) |
+| [zenz-v3.2-xsmall](https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf) (端末内 Zenzai のかな漢字変換モデル。版とハッシュは `ios/zenzai.env` で固定) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (Miwa-Keita) | `MeltypeKeyboard.appex/zenzai/model.gguf` (ライセンス: `zenzai/LICENSE-zenz.txt`・`zenzai/ZENZAI-NOTICE.txt`) |
+
 ## Linux 版 (linux/) に同梱するもの
 
 | 部品 | ライセンス | 使い方 |

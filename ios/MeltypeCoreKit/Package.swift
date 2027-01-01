@@ -19,6 +19,10 @@ let package = Package(
             name: "MeltypeKeyboardUI",
             targets: ["MeltypeKeyboardUI"]
         ),
+        .library(
+            name: "CMeltypeBridge",
+            targets: ["CMeltypeBridge"]
+        ),
         .executable(
             name: "MeltypeCoreSmokeRunner",
             targets: ["MeltypeCoreSmokeRunner"]
