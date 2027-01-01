@@ -3,6 +3,7 @@
 
 import CMeltypeBridge
 import Foundation
+import MeltypeCoreKit
 #if canImport(Darwin)
 import Darwin
 #endif

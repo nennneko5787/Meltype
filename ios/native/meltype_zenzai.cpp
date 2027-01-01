@@ -337,7 +337,7 @@ namespace
         {
             const std::string first = header.substr(0, line_end);
             const size_t first_space = first.find(' ');
-            const size_t second_space = first.find(' ', first_space + 10);
+            const size_t second_space = first_space == std::string::npos ? std::string::npos : first.find(' ', first_space + 1);
             if (first_space == std::string::npos || second_space == std::string::npos) return false;
             method = first.substr(0, first_space);
             path = first.substr(first_space + 1, second_space - first_space - 1);
