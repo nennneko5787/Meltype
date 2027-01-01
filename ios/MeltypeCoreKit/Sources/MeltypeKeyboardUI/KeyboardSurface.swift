@@ -1195,7 +1195,8 @@ public struct KeyboardPreviewSurface: View {
                 onSpaceVerticalSwipe: onSpaceVerticalSwipe
             )
             .padding(.horizontal, 4)
-            .padding(.top, 4)
+            // 実際のキーボードの候補バー (40pt) + 間隔 (5pt) + 上の余白 (4pt) と同じ位置にキーを置く
+            .padding(.top, 49)
             .padding(.bottom, 6)
         }
     }

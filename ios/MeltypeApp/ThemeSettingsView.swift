@@ -14,6 +14,8 @@ struct ThemeSettingsView: View {
     @State private var previewLayout: LayoutId = .romaji
     @State private var previewOriginLayout: LayoutId = .romaji
     @State private var previewShift: ShiftMode = .off
+    @State private var newThemeName = ""
+    @State private var themeSaveMessage: String?
 
     private func themeBinding<T>(_ keyPath: WritableKeyPath<KeyboardTheme, T>) -> Binding<T> {
         Binding(
@@ -48,13 +50,8 @@ struct ThemeSettingsView: View {
         )
     }
 
-    private var previewHeight: CGFloat {
-        let base = CoreConfig.preferredKeyboardHeight(
-            width: 390,
-            isPadFullWidth: false,
-            scale: model.theme.keyboardHeightScale
-        )
-        return CGFloat(max(180, min(380, base - 40)))
+    private var keyboardAspectRatio: Double {
+        SettingsViewModel.keyboardAspectRatio(scale: model.theme.keyboardHeightScale)
     }
 
     private func applyPreset(_ preset: KeyboardThemePreset) {
@@ -145,30 +142,87 @@ struct ThemeSettingsView: View {
                 VStack(spacing: 8) {
                     TextField("ここをタップしてプレビューで試し打ち", text: $model.sampleText)
                         .textFieldStyle(.roundedBorder)
-                    KeyboardPreviewSurface(
-                        theme: model.theme,
-                        backgroundImage: model.themeBackgroundCroppedImage,
-                        layout: previewLayout,
-                        originLetterLayout: previewOriginLayout,
-                        enterLabel: "改行",
-                        needsGlobeKey: true,
-                        shiftMode: previewShift,
-                        onAction: handlePreviewAction,
-                        onSecondaryText: { text in
-                            model.sampleText += text
-                            previewShift.consumeAfterCharacter()
-                        },
-                        onSpaceSlide: { _ in },
-                        onSpaceVerticalSwipe: togglePreviewLanguage
-                    )
-                    .frame(height: previewHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                    )
+                    Color.clear
+                        .aspectRatio(CGFloat(keyboardAspectRatio), contentMode: .fit)
+                        .overlay(
+                            KeyboardPreviewSurface(
+                                theme: model.theme,
+                                backgroundImage: model.themeBackgroundCroppedImage,
+                                layout: previewLayout,
+                                originLetterLayout: previewOriginLayout,
+                                enterLabel: "改行",
+                                needsGlobeKey: true,
+                                shiftMode: previewShift,
+                                onAction: handlePreviewAction,
+                                onSecondaryText: { text in
+                                    model.sampleText += text
+                                    previewShift.consumeAfterCharacter()
+                                },
+                                onSpaceSlide: { _ in },
+                                onSpaceVerticalSwipe: togglePreviewLanguage
+                            )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                        )
                 }
                 .padding(.vertical, 4)
+            }
+
+            Section("保存したテーマ") {
+                HStack(spacing: 8) {
+                    TextField("名前を付けて今のテーマを保存", text: $newThemeName)
+                    Button("保存") {
+                        if model.saveCurrentTheme(named: newThemeName) {
+                            newThemeName = ""
+                            themeSaveMessage = "テーマを保存しました。"
+                        } else {
+                            themeSaveMessage = model.errorMessage
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                if let themeSaveMessage {
+                    Text(themeSaveMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if model.savedThemes.isEmpty {
+                    Text("保存したテーマはまだありません。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.savedThemes) { saved in
+                        HStack(alignment: .center, spacing: 10) {
+                            SavedThemeThumbnail(saved: saved)
+                                .frame(width: 104)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(saved.name)
+                                    .font(.subheadline.weight(.medium))
+                                Text(saved.theme.backgroundMode.displayName)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("読み込む") {
+                                model.loadSavedTheme(saved)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            Button {
+                                model.deleteSavedTheme(saved)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("保存したテーマを削除")
+                        }
+                    }
+                }
             }
 
             Section("背景") {
@@ -219,12 +273,13 @@ struct ThemeSettingsView: View {
                             Text("表示領域 (ドラッグで移動、ピンチで拡大・縮小)")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            ThemeImageCropEditor(image: image, crop: cropBinding)
+                            ThemeImageCropEditor(image: image, crop: cropBinding, aspectRatio: keyboardAspectRatio)
                             Button("表示領域を中央に戻す") {
                                 var next = model.theme
                                 next.backgroundImageCrop = ThemeImageCrop.aspectFit(
                                     imageWidth: Double(image.size.width),
-                                    imageHeight: Double(image.size.height)
+                                    imageHeight: Double(image.size.height),
+                                    aspectRatio: keyboardAspectRatio
                                 )
                                 model.updateTheme(next)
                             }
@@ -317,12 +372,12 @@ struct ThemeSettingsView: View {
             }
 
             Section("キーの配置 (ドラッグアンドドロップ)") {
-                KeyLayoutVisualEditor(
-                    model: model,
-                    layout: previewLayout,
-                    originLetterLayout: previewOriginLayout
-                )
-                Text("光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、キーボードの左右の余白に落とすとその行の左/右の端へ移動します。使わないキーは下の「非表示のキー」へドラッグしてください。")
+                NavigationLink {
+                    KeyLayoutEditorView(model: model)
+                } label: {
+                    Label("キーの配置を編集", systemImage: "hand.draw")
+                }
+                Text("実際のキーボード表示の上で、光っているキーをドラッグして配置を変えられます。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -338,274 +393,47 @@ struct ThemeSettingsView: View {
     }
 }
 
-/// 背景画像の表示領域を選ぶビューポート。ドラッグで移動、ピンチで拡大・縮小する。
-private struct ThemeImageCropEditor: View {
-    let image: UIImage
-    @Binding var crop: ThemeImageCrop
-    @State private var dragStart: ThemeImageCrop?
-    @State private var zoomStart: ThemeImageCrop?
+
+/// 保存したテーマのサムネイル (実際のキーボードのプレビュー)。
+private struct SavedThemeThumbnail: View {
+    let saved: SavedKeyboardTheme
+    @State private var backgroundImage: UIImage?
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                Color.black
-                let scaleX = geometry.size.width / CGFloat(max(0.001, crop.width))
-                let scaleY = geometry.size.height / CGFloat(max(0.001, crop.height))
-                Image(uiImage: image)
-                    .resizable()
-                    .frame(width: scaleX, height: scaleY)
-                    .offset(x: -CGFloat(crop.x) * scaleX, y: -CGFloat(crop.y) * scaleY)
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .clipped()
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if dragStart == nil { dragStart = crop }
-                        guard let start = dragStart else { return }
-                        let dx = Double(value.translation.width / max(1, geometry.size.width)) * start.width
-                        let dy = Double(value.translation.height / max(1, geometry.size.height)) * start.height
-                        crop = start.moved(dx: dx, dy: dy)
-                    }
-                    .onEnded { _ in dragStart = nil }
-            )
-            .simultaneousGesture(
-                MagnificationGesture()
-                    .onChanged { scale in
-                        if zoomStart == nil { zoomStart = crop }
-                        guard let start = zoomStart else { return }
-                        crop = start.zoomed(
-                            by: Double(scale),
-                            imageWidth: Double(image.size.width),
-                            imageHeight: Double(image.size.height)
-                        )
-                    }
-                    .onEnded { _ in zoomStart = nil }
-            )
-        }
-        .aspectRatio(ThemeImageCrop.keyboardAspectRatio, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
-        )
-    }
-}
-
-/// キー配置のドラッグアンドドロップ編集。行の左右と「非表示のキー」のあいだでキーを動かす。
-/// プレビューと同じ実際のキーボードの上で、動かせるキーを光らせてドラッグアンドドロップするエディタ。
-private struct KeyLayoutVisualEditor: View {
-    @ObservedObject var model: SettingsViewModel
-    let layout: LayoutId
-    let originLetterLayout: LayoutId
-
-    private var editorHeight: CGFloat {
-        let base = CoreConfig.preferredKeyboardHeight(
-            width: 390,
-            isPadFullWidth: false,
-            scale: model.theme.keyboardHeightScale
-        )
-        return CGFloat(max(180, min(380, base - 40)))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { geometry in
-                let gridBounds = CGRect(
-                    x: 4,
-                    y: 4,
-                    width: max(0, geometry.size.width - 8),
-                    height: max(0, geometry.size.height - 10)
-                )
-                let spec = KeyLayouts.layout(
-                    for: layout,
-                    needsGlobeKey: true,
-                    originLetterLayout: originLetterLayout,
+        let ratio = SettingsViewModel.keyboardAspectRatio(scale: saved.theme.keyboardHeightScale)
+        Color.clear
+            .aspectRatio(CGFloat(ratio), contentMode: .fit)
+            .overlay(
+                KeyboardPreviewSurface(
+                    theme: saved.theme,
+                    backgroundImage: backgroundImage,
+                    layout: .romaji,
+                    originLetterLayout: .romaji,
                     enterLabel: "改行",
-                    includeDismissKey: false,
-                    layoutConfig: model.theme.keyboardLayout
+                    needsGlobeKey: true,
+                    shiftMode: .off
                 )
-                let frames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
-
-                ZStack(alignment: .topLeading) {
-                    KeyboardPreviewSurface(
-                        theme: model.theme,
-                        backgroundImage: model.themeBackgroundCroppedImage,
-                        layout: layout,
-                        originLetterLayout: originLetterLayout,
-                        enterLabel: "改行",
-                        needsGlobeKey: true,
-                        shiftMode: .off
-                    )
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-
-                    ForEach(frames) { item in
-                        if let key = ThemeConfigurableKey(keySpec: item.key) {
-                            let config = model.theme.keyboardLayout[key]
-                            RoundedRectangle(
-                                cornerRadius: item.key.isAlphanumeric ? 8 : (spec.isPadStyle ? 11 : 8),
-                                style: .continuous
-                            )
-                            .fill(Color.accentColor.opacity(0.16))
-                            .overlay(
-                                RoundedRectangle(
-                                    cornerRadius: item.key.isAlphanumeric ? 8 : (spec.isPadStyle ? 11 : 8),
-                                    style: .continuous
-                                )
-                                .stroke(Color.accentColor, lineWidth: 2)
-                            )
-                            .shadow(color: Color.accentColor.opacity(0.75), radius: 4)
-                            .frame(width: item.frame.width, height: item.frame.height)
-                            .position(x: item.frame.midX, y: item.frame.midY)
-                            .contentShape(Rectangle())
-                            .draggable(key.rawValue)
-                            .dropDestination(for: String.self) { items, _ in
-                                guard let raw = items.first,
-                                      let dragged = ThemeConfigurableKey(rawValue: raw),
-                                      dragged != key else { return true }
-                                model.moveLayoutKey(
-                                    dragged,
-                                    toRow: config.clampedRow,
-                                    align: config.align,
-                                    before: key
-                                )
-                                return true
-                            }
-                            .accessibilityLabel(key.displayName)
-                        }
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .contentShape(Rectangle())
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                )
-                .dropDestination(for: String.self) { items, location in
-                    guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
-                    let relativeY = (location.y - gridBounds.minY) / max(1, gridBounds.height)
-                    let row = min(3, max(0, Int(relativeY * 4)))
-                    let align: ThemeKeyAlign = location.x < geometry.size.width / 2 ? .leading : .trailing
-                    model.moveLayoutKey(dragged, toRow: row, align: align, before: nil)
-                    return true
-                }
-            }
-            .frame(height: editorHeight)
-
-            Text("非表示のキー (ここへドラッグすると隠れます。ここからキーボードへドラッグすると戻ります)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            HiddenKeyDropTray(model: model)
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-private struct HiddenKeyDropTray: View {
-    @ObservedObject var model: SettingsViewModel
-
-    private var hiddenKeys: [ThemeConfigurableKey] {
-        ThemeConfigurableKey.allCases.filter { !model.theme.keyboardLayout[$0].isEnabled }
-    }
-
-    var body: some View {
-        KeyChipFlowLayout(spacing: 4) {
-            ForEach(hiddenKeys, id: \.self) { key in
-                KeyChip(model: model, key: key, isEnabled: false)
-            }
-            if hiddenKeys.isEmpty {
-                Text("すべてのキーを表示しています")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .padding(.vertical, 7)
-            }
-        }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.06)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4]))
-        )
-        .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
-            model.hideLayoutKey(dragged)
-            return true
-        }
-    }
-}
-
-private struct KeyChip: View {
-    @ObservedObject var model: SettingsViewModel
-    let key: ThemeConfigurableKey
-    let isEnabled: Bool
-
-    var body: some View {
-        Text(key.displayName)
-            .font(.caption2.weight(.medium))
-            .lineLimit(1)
-            .foregroundStyle(isEnabled ? model.theme.foregroundColor.swiftUIColor : Color.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isEnabled ? model.theme.keyBackgroundColor.swiftUIColor : Color.secondary.opacity(0.12))
+                .allowsHitTesting(false)
             )
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(isEnabled ? model.theme.keyBorderColor.swiftUIColor : Color.secondary.opacity(0.3), lineWidth: 0.5)
+                    .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
             )
-            .draggable(key.rawValue)
-            .contextMenu {
-                if isEnabled {
-                    Button("非表示にする") { model.hideLayoutKey(key) }
-                } else {
-                    Button("表示する") { model.showLayoutKey(key) }
-                }
-            }
-    }
-}
-
-/// ドラッグアンドドロップのキーを折り返して並べる簡易レイアウト。
-private struct KeyChipFlowLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 200
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > width {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: width, height: y + rowHeight)
+            .onAppear { loadImage() }
+            .onChange(of: saved.id) { _ in loadImage() }
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = bounds.width
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > width {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+    private func loadImage() {
+        guard let fileName = saved.theme.backgroundImageFileName, !fileName.isEmpty else {
+            backgroundImage = nil
+            return
         }
+        let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: true)
+        guard let original = UIImage(contentsOfFile: url.path) else {
+            backgroundImage = nil
+            return
+        }
+        backgroundImage = saved.theme.backgroundImageCrop.croppedImage(from: original)
     }
 }

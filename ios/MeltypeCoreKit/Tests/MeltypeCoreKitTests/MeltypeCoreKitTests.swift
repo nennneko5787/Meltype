@@ -222,6 +222,29 @@ struct MeltypeCoreKitTests {
         #expect(!KeySpec(id: "comma", action: .text("、"), label: "、").isAlphanumeric)
     }
 
+    @Test("ThemeImageCrop zoom keeps the pinch anchor and conforms to a new aspect ratio")
+    func themeImageCropZoomAndConform() {
+        let fit = ThemeImageCrop.aspectFit(imageWidth: 4000, imageHeight: 3000, aspectRatio: 1.4)
+        let zoomed = fit.zoomed(by: 2, anchorU: 0.3, anchorV: 0.6, imageWidth: 4000, imageHeight: 3000, aspectRatio: 1.4)
+        #expect(abs(zoomed.width - fit.width / 2) < 0.0001)
+        let anchorX = fit.x + 0.3 * fit.width
+        let newAnchorX = zoomed.x + 0.3 * zoomed.width
+        #expect(abs(anchorX - newAnchorX) < 0.0001)
+        let anchorY = fit.y + 0.6 * fit.height
+        let newAnchorY = zoomed.y + 0.6 * zoomed.height
+        #expect(abs(anchorY - newAnchorY) < 0.0001)
+
+        let conformed = fit.conformed(to: 2.0, imageWidth: 4000, imageHeight: 3000)
+        #expect(abs((conformed.width * 4000) / (conformed.height * 3000) - 2.0) < 0.001)
+
+        var theme = KeyboardTheme()
+        theme.backgroundImageCrop = zoomed
+        let saved = SavedKeyboardTheme(id: "theme-1", name: "テスト", theme: theme)
+        let data = try! JSONEncoder().encode([saved])
+        let decoded = try! JSONDecoder().decode([SavedKeyboardTheme].self, from: data)
+        #expect(decoded == [saved])
+    }
+
     @Test("SpaceGestureTracker handles tap, long-press horizontal slide, and vertical swipe")
     func spaceGestureBehavior() {
         var tracker = SpaceGestureTracker(stepPoints: 10.0)

@@ -38,6 +38,7 @@ public final class CoreConfig: @unchecked Sendable {
     }()
     public static let schemaFileName = "config.schema.json"
     public static let themeDefaultsKey = "ios.keyboardTheme.v1"
+    public static let savedThemesDefaultsKey = "ios.savedKeyboardThemes.v1"
     public static let themeBackgroundImageFileName = "theme-background.img"
 
     public static let liveConversionKey = "LiveConversion"
@@ -125,6 +126,34 @@ public final class CoreConfig: @unchecked Sendable {
         }
         sharedDefaults.set(theme.keyboardHeightScale, forKey: keyboardHeightScaleDefaultsKey)
         _ = sharedDefaults.synchronize()
+    }
+
+    /// 保存したテーマの一覧 (名前つき)。
+    public static func loadSavedThemes() -> [SavedKeyboardTheme] {
+        _ = sharedDefaults.synchronize()
+        guard let data = sharedDefaults.data(forKey: savedThemesDefaultsKey),
+              let themes = try? JSONDecoder().decode([SavedKeyboardTheme].self, from: data) else {
+            return []
+        }
+        return themes
+    }
+
+    public static func saveSavedThemes(_ themes: [SavedKeyboardTheme]) {
+        if let data = try? JSONEncoder().encode(themes) {
+            sharedDefaults.set(data, forKey: savedThemesDefaultsKey)
+        }
+        _ = sharedDefaults.synchronize()
+    }
+
+    /// 保存したテーマの背景画像のファイル名。
+    public static func savedThemeBackgroundImageFileName(id: String) -> String {
+        "saved-theme-\(id).img"
+    }
+
+    /// キーボードの背景の縦横比 (幅 / 高さ)。プレビューとトリムの表示領域を実際のキーボードに合わせるのに使う。
+    public static func keyboardBackgroundAspectRatio(width: Double, isPadFullWidth: Bool, scale: Double) -> Double {
+        let height = preferredKeyboardHeight(width: width, isPadFullWidth: isPadFullWidth, scale: scale)
+        return width / max(1, height)
     }
 
     public static var keyboardHeightScale: Double {

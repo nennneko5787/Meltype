@@ -256,17 +256,62 @@ public struct ThemeImageCrop: Codable, Equatable, Sendable {
         return next.clamped()
     }
 
-    /// 表示領域を中心のまま拡大・縮小する (scale > 1 で拡大)。縦横比は画像とビューポートから保つ。
-    public func zoomed(by scale: Double, imageWidth: Double, imageHeight: Double, aspectRatio: Double = ThemeImageCrop.keyboardAspectRatio) -> ThemeImageCrop {
+    /// 表示領域を、指定したピンチの中心 (ビューポートに対する 0〜1 の位置) を保ったまま拡大・縮小する。
+    /// scale > 1 で拡大。縦横比は画像とビューポートから保つ。
+    public func zoomed(
+        by scale: Double,
+        anchorU: Double = 0.5,
+        anchorV: Double = 0.5,
+        imageWidth: Double,
+        imageHeight: Double,
+        aspectRatio: Double = ThemeImageCrop.keyboardAspectRatio
+    ) -> ThemeImageCrop {
         guard scale > 0, imageWidth > 0, imageHeight > 0, aspectRatio > 0 else { return self }
         let imageAspect = imageWidth / imageHeight
         let maxWidth = min(1, aspectRatio / imageAspect)
         let minWidth = max(0.03, maxWidth / 10)
         let newWidth = min(maxWidth, max(minWidth, width / scale))
-        let newHeight = newWidth * imageAspect / aspectRatio
+        let newHeight = min(1, newWidth * imageAspect / aspectRatio)
+        let u = min(1, max(0, anchorU))
+        let v = min(1, max(0, anchorV))
+        let anchorX = x + width * u
+        let anchorY = y + height * v
+        return ThemeImageCrop(
+            x: anchorX - newWidth * u,
+            y: anchorY - newHeight * v,
+            width: newWidth,
+            height: newHeight
+        ).clamped()
+    }
+
+    /// ビューポートの縦横比が変わったときに、中心を保って表示領域の縦横比を合わせる。
+    public func conformed(to aspectRatio: Double, imageWidth: Double, imageHeight: Double) -> ThemeImageCrop {
+        guard width > 0, height > 0, imageWidth > 0, imageHeight > 0, aspectRatio > 0 else { return self }
+        let imageAspect = imageWidth / imageHeight
+        let maxWidth = min(1, aspectRatio / imageAspect)
+        let newWidth = min(max(0.03, width), maxWidth)
+        let newHeight = min(1, newWidth * imageAspect / aspectRatio)
         let centerX = x + width / 2
         let centerY = y + height / 2
-        return ThemeImageCrop(x: centerX - newWidth / 2, y: centerY - newHeight / 2, width: newWidth, height: newHeight).clamped()
+        return ThemeImageCrop(
+            x: centerX - newWidth / 2,
+            y: centerY - newHeight / 2,
+            width: newWidth,
+            height: newHeight
+        ).clamped()
+    }
+}
+
+/// 名前を付けて保存したテーマ。
+public struct SavedKeyboardTheme: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var theme: KeyboardTheme
+
+    public init(id: String = UUID().uuidString, name: String, theme: KeyboardTheme) {
+        self.id = id
+        self.name = name
+        self.theme = theme
     }
 }
 

@@ -41,6 +41,7 @@ final class SettingsViewModel: ObservableObject {
     @Published var theme = KeyboardTheme()
     @Published var themeBackgroundImage: UIImage?
     @Published var themeBackgroundCroppedImage: UIImage?
+    @Published var savedThemes: [SavedKeyboardTheme] = []
 
     @Published var liveConversion: Bool
     @Published var hapticsEnabled: Bool
@@ -81,17 +82,31 @@ final class SettingsViewModel: ObservableObject {
         self.config = CoreConfig(directoryURL: dir)
         self.dictionaryClient = UserDictionaryClient(dataDirectoryURL: dir)
 
-        let loadedTheme = CoreConfig.loadTheme()
-        self.theme = loadedTheme
+        var loadedTheme = CoreConfig.loadTheme()
         if let fileName = loadedTheme.backgroundImageFileName, !fileName.isEmpty {
             let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: true)
             let original = UIImage(contentsOfFile: url.path)
+            if let original {
+                let aspect = Self.keyboardAspectRatio(scale: loadedTheme.keyboardHeightScale)
+                let conformed = loadedTheme.backgroundImageCrop.conformed(
+                    to: aspect,
+                    imageWidth: Double(original.size.width),
+                    imageHeight: Double(original.size.height)
+                )
+                if conformed != loadedTheme.backgroundImageCrop {
+                    loadedTheme.backgroundImageCrop = conformed
+                    CoreConfig.saveTheme(loadedTheme)
+                }
+            }
+            self.theme = loadedTheme
             self.themeBackgroundImage = original
             self.themeBackgroundCroppedImage = original.flatMap { loadedTheme.backgroundImageCrop.croppedImage(from: $0) }
         } else {
+            self.theme = loadedTheme
             self.themeBackgroundImage = nil
             self.themeBackgroundCroppedImage = nil
         }
+        self.savedThemes = CoreConfig.loadSavedThemes()
 
         self.liveConversion = config.boolean(forKey: "LiveConversion") ?? true
         self.hapticsEnabled = CoreConfig.hapticsEnabled
@@ -183,12 +198,31 @@ final class SettingsViewModel: ObservableObject {
         moveLayoutKey(key, toRow: 3, align: .leading, before: nil)
     }
 
-    func updateTheme(_ next: KeyboardTheme) {
+    /// 今の端末のキーボードの背景の縦横比。プレビュー・トリム・実際のキーボードをそろえる。
+    static func keyboardAspectRatio(scale: Double) -> Double {
+        let width = Double(UIScreen.main.bounds.width)
+        let isPadFull = UIDevice.current.userInterfaceIdiom == .pad && width >= 500
+        return CoreConfig.keyboardBackgroundAspectRatio(width: width, isPadFullWidth: isPadFull, scale: scale)
+    }
+
+    func updateTheme(_ nextTheme: KeyboardTheme) {
         let previous = theme
+        var next = nextTheme
+        if next.keyboardHeightScale != previous.keyboardHeightScale,
+           let original = themeBackgroundImage,
+           next.backgroundImageFileName != nil {
+            let aspect = Self.keyboardAspectRatio(scale: next.keyboardHeightScale)
+            next.backgroundImageCrop = next.backgroundImageCrop.conformed(
+                to: aspect,
+                imageWidth: Double(original.size.width),
+                imageHeight: Double(original.size.height)
+            )
+        }
         theme = next
         CoreConfig.saveTheme(next)
         if next.backgroundImageFileName != previous.backgroundImageFileName
-            || next.backgroundImageCrop != previous.backgroundImageCrop {
+            || next.backgroundImageCrop != previous.backgroundImageCrop
+            || next.keyboardHeightScale != previous.keyboardHeightScale {
             if let original = themeBackgroundImage, next.backgroundImageFileName != nil {
                 themeBackgroundCroppedImage = next.backgroundImageCrop.croppedImage(from: original)
             } else {
@@ -212,7 +246,8 @@ final class SettingsViewModel: ObservableObject {
         next.backgroundImageFileName = fileName
         next.backgroundImageCrop = ThemeImageCrop.aspectFit(
             imageWidth: Double(image.size.width),
-            imageHeight: Double(image.size.height)
+            imageHeight: Double(image.size.height),
+            aspectRatio: Self.keyboardAspectRatio(scale: theme.keyboardHeightScale)
         )
         themeBackgroundImage = image
         updateTheme(next)
@@ -225,6 +260,74 @@ final class SettingsViewModel: ObservableObject {
         themeBackgroundImage = nil
         themeBackgroundCroppedImage = nil
         updateTheme(next)
+    }
+
+    @discardableResult
+    func saveCurrentTheme(named rawName: String) -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            errorMessage = "テーマの名前を入力してください。"
+            return false
+        }
+        let id = UUID().uuidString
+        var savedTheme = theme
+        let directory = CoreConfig.resolveDataDirectory(hasFullAccess: true)
+        if let original = themeBackgroundImage,
+           let data = original.jpegData(compressionQuality: 0.9) ?? original.pngData() {
+            let fileName = CoreConfig.savedThemeBackgroundImageFileName(id: id)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: directory.appendingPathComponent(fileName), options: .atomic)
+                savedTheme.backgroundImageFileName = fileName
+            } catch {
+                savedTheme.backgroundImageFileName = nil
+            }
+        } else {
+            savedTheme.backgroundImageFileName = nil
+        }
+        savedThemes.append(SavedKeyboardTheme(id: id, name: name, theme: savedTheme))
+        CoreConfig.saveSavedThemes(savedThemes)
+        errorMessage = nil
+        return true
+    }
+
+    func loadSavedTheme(_ saved: SavedKeyboardTheme) {
+        let directory = CoreConfig.resolveDataDirectory(hasFullAccess: true)
+        var next = saved.theme
+        if let fileName = next.backgroundImageFileName, !fileName.isEmpty {
+            let savedURL = directory.appendingPathComponent(fileName)
+            if let data = try? Data(contentsOf: savedURL), let original = UIImage(data: data) {
+                let activeFileName = CoreConfig.themeBackgroundImageFileName
+                let activeURL = directory.appendingPathComponent(activeFileName)
+                try? data.write(to: activeURL, options: .atomic)
+                next.backgroundImageFileName = activeFileName
+                let aspect = Self.keyboardAspectRatio(scale: next.keyboardHeightScale)
+                next.backgroundImageCrop = next.backgroundImageCrop.conformed(
+                    to: aspect,
+                    imageWidth: Double(original.size.width),
+                    imageHeight: Double(original.size.height)
+                )
+                themeBackgroundImage = original
+                themeBackgroundCroppedImage = next.backgroundImageCrop.croppedImage(from: original)
+            } else {
+                next.backgroundImageFileName = nil
+                themeBackgroundImage = nil
+                themeBackgroundCroppedImage = nil
+            }
+        } else {
+            themeBackgroundImage = nil
+            themeBackgroundCroppedImage = nil
+        }
+        updateTheme(next)
+    }
+
+    func deleteSavedTheme(_ saved: SavedKeyboardTheme) {
+        savedThemes.removeAll { $0.id == saved.id }
+        CoreConfig.saveSavedThemes(savedThemes)
+        if let fileName = saved.theme.backgroundImageFileName, fileName.hasPrefix("saved-theme-") {
+            let url = CoreConfig.resolveDataDirectory(hasFullAccess: true).appendingPathComponent(fileName)
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     func reloadKeyCount() {
