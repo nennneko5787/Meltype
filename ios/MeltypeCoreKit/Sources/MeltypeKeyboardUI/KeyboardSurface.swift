@@ -1144,6 +1144,8 @@ public struct KeyboardPreviewSurface: View {
     public let enterLabel: String
     public let needsGlobeKey: Bool
     public let shiftMode: ShiftMode
+    /// キーの右上に出す打鍵数 (Core の keycount.json の Keys)。空なら数字を出さない。
+    public let keyCounts: [String: Int64]
     public let onAction: (KeyAction) -> Void
     public let onSecondaryText: (String) -> Void
     public let onSpaceSlide: (Int) -> Void
@@ -1157,6 +1159,7 @@ public struct KeyboardPreviewSurface: View {
         enterLabel: String = "改行",
         needsGlobeKey: Bool = true,
         shiftMode: ShiftMode = .off,
+        keyCounts: [String: Int64] = [:],
         onAction: @escaping (KeyAction) -> Void = { _ in },
         onSecondaryText: @escaping (String) -> Void = { _ in },
         onSpaceSlide: @escaping (Int) -> Void = { _ in },
@@ -1169,6 +1172,7 @@ public struct KeyboardPreviewSurface: View {
         self.enterLabel = enterLabel
         self.needsGlobeKey = needsGlobeKey
         self.shiftMode = shiftMode
+        self.keyCounts = keyCounts
         self.onAction = onAction
         self.onSecondaryText = onSecondaryText
         self.onSpaceSlide = onSpaceSlide
@@ -1176,17 +1180,18 @@ public struct KeyboardPreviewSurface: View {
     }
 
     public var body: some View {
+        let spec = KeyLayouts.layout(
+            for: layout,
+            needsGlobeKey: needsGlobeKey,
+            originLetterLayout: originLetterLayout,
+            enterLabel: enterLabel,
+            includeDismissKey: false,
+            layoutConfig: theme.keyboardLayouts[layout]
+        )
         ZStack {
             ThemeBackgroundView(theme: theme, image: backgroundImage)
             FastKeyGridRepresentable(
-                spec: KeyLayouts.layout(
-                    for: layout,
-                    needsGlobeKey: needsGlobeKey,
-                    originLetterLayout: originLetterLayout,
-                    enterLabel: enterLabel,
-                    includeDismissKey: false,
-                    layoutConfig: theme.keyboardLayouts[layout]
-                ),
+                spec: spec,
                 shiftMode: shiftMode,
                 theme: theme,
                 onAction: onAction,
@@ -1198,8 +1203,57 @@ public struct KeyboardPreviewSurface: View {
             // 実際のキーボードの候補バー (40pt) + 間隔 (5pt) + 上の余白 (4pt) と同じ位置にキーを置く
             .padding(.top, 49)
             .padding(.bottom, 6)
+
+            if !keyCounts.isEmpty {
+                GeometryReader { geometry in
+                    let gridBounds = CGRect(
+                        x: 4,
+                        y: 49,
+                        width: max(0, geometry.size.width - 8),
+                        height: max(0, geometry.size.height - 55)
+                    )
+                    let frames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
+                    ZStack(alignment: .topLeading) {
+                        ForEach(frames) { item in
+                            KeyCountBadge(
+                                key: item.key,
+                                count: KeyCountLog.count(for: item.key, in: keyCounts),
+                                theme: theme
+                            )
+                            .frame(width: max(0, item.frame.width - 3), alignment: .trailing)
+                            .position(x: item.frame.midX, y: item.frame.minY + 8.5)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
         }
     }
 }
 
+/// キーボードのプレビューで、キーの右上に出す打鍵数の小さな数字。
+private struct KeyCountBadge: View {
+    let key: KeySpec
+    let count: Int64
+    let theme: KeyboardTheme
+
+    var body: some View {
+        let isSpecial = !key.isAlphanumeric
+        let base = isSpecial ? theme.specialKeyTextColor : theme.keyTextColor
+        let isZero = count == 0
+        let textColor = base.withAlpha(isZero ? 0.45 : 0.95)
+        let pill = base.luminance > 0.55
+            ? Color.black.opacity(isZero ? 0.20 : 0.35)
+            : Color.white.opacity(isZero ? 0.35 : 0.65)
+        Text("\(count)")
+            .font(.system(size: 8, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .foregroundStyle(textColor.swiftUIColor)
+            .padding(.horizontal, 2.5)
+            .padding(.vertical, 0.5)
+            .background(Capsule().fill(pill))
+    }
+}
 #endif

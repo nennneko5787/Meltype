@@ -786,7 +786,7 @@ private struct CandidateBarView: View {
                             let title = "\(base)  Meltype"
                             Text(title)
                                 .font(.system(size: isPadStyle ? 13 : 12, weight: .regular))
-                                .foregroundStyle(theme.secondaryForegroundColor.swiftUIColor)
+                                .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                         } else {
@@ -796,7 +796,7 @@ private struct CandidateBarView: View {
                                 } label: {
                                     Text(choice.label)
                                         .font(.system(size: isPadStyle ? 18 : 16, weight: idx == state.selectedIndex ? .medium : .regular))
-                                        .foregroundStyle(theme.foregroundColor.swiftUIColor)
+                                        .foregroundStyle(theme.candidateTextColor.swiftUIColor)
                                         .padding(.horizontal, isPadStyle ? 14 : 11)
                                         .padding(.vertical, 6)
                                         .background(
@@ -815,7 +815,7 @@ private struct CandidateBarView: View {
 
                                 if idx + 1 < state.candidates.count {
                                     Rectangle()
-                                        .fill(theme.secondaryForegroundColor.swiftUIColor.opacity(0.3))
+                                        .fill(theme.secondaryCandidateTextColor.swiftUIColor.opacity(0.3))
                                         .frame(width: 1, height: 18)
                                 }
                             }
@@ -841,7 +841,7 @@ private struct CandidateBarView: View {
                 Button(action: onToggleExpand) {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: isPadStyle ? 15 : 13, weight: .medium))
-                        .foregroundStyle(theme.secondaryForegroundColor.swiftUIColor)
+                        .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
                         .frame(width: isPadStyle ? 36 : 32, height: isPadStyle ? 36 : 32)
                         .contentShape(Rectangle())
                 }
@@ -886,7 +886,7 @@ private struct ExpandedCandidatesPanel: View {
                         } label: {
                             Text(choice.label)
                                 .font(.system(size: isPadStyle ? 18 : 16, weight: idx == state.selectedIndex ? .semibold : .regular))
-                                .foregroundStyle(theme.foregroundColor.swiftUIColor)
+                                .foregroundStyle(theme.candidateTextColor.swiftUIColor)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                                 .frame(maxWidth: .infinity)

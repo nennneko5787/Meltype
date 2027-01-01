@@ -180,6 +180,7 @@ struct ThemeSettingsView: View {
                                 enterLabel: "改行",
                                 needsGlobeKey: true,
                                 shiftMode: previewShift,
+                                keyCounts: model.keyCountMode == "Count" ? model.keyCounts : [:],
                                 onAction: handlePreviewAction,
                                 onSecondaryText: { text in
                                     model.sampleText += text
@@ -188,6 +189,9 @@ struct ThemeSettingsView: View {
                                 onSpaceSlide: { _ in },
                                 onSpaceVerticalSwipe: togglePreviewLanguage
                             )
+                            .overlay(alignment: .top) {
+                                CandidateBarPreview(theme: model.theme, isJapanese: previewLayout != .qwerty)
+                            }
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
@@ -286,6 +290,13 @@ struct ThemeSettingsView: View {
                 ColorPicker("英数字以外のキーの枠線色", selection: colorBinding(\.specialKeyBorderColor), supportsOpacity: true)
             }
 
+            Section("変換候補") {
+                ColorPicker("変換候補の文字色", selection: colorBinding(\.candidateTextColor), supportsOpacity: true)
+                Text("変換候補の候補バーと候補一覧の文字色です。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("キーポップアップ") {
                 ColorPicker("ポップアップの背景色", selection: colorBinding(\.popupBackgroundColor), supportsOpacity: true)
                 ColorPicker("ポップアップの文字色", selection: colorBinding(\.popupTextColor), supportsOpacity: true)
@@ -369,6 +380,9 @@ struct ThemeSettingsView: View {
                 }
             }
         }
+        .onAppear {
+            model.reloadKeyCount()
+        }
         .onChange(of: themeName) { newName in
             guard model.editingSavedThemeID != nil else { return }
             _ = model.updateEditingSavedThemeName(newName)
@@ -383,5 +397,39 @@ struct ThemeSettingsView: View {
                 KeyLayoutEditorView(model: model)
             }
         }
+    }
+}
+
+
+/// プレビューの上に出す、変換候補バーの見本。変換候補の文字色をその場で確かめるためのもの。
+private struct CandidateBarPreview: View {
+    let theme: KeyboardTheme
+    let isJapanese: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(isJapanese ? "あ  Meltype" : "A  Meltype")
+                .font(.system(size: 12))
+                .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
+            Spacer(minLength: 4)
+            Text(isJapanese ? "変換" : "Hello")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(theme.candidateTextColor.swiftUIColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
+                )
+            Text(isJapanese ? "へんかん" : "hello")
+                .font(.system(size: 16))
+                .foregroundStyle(theme.candidateTextColor.swiftUIColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .padding(.top, 2)
+        .allowsHitTesting(false)
     }
 }

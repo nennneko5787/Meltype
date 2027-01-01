@@ -241,6 +241,8 @@ struct MeltypeCoreKitTests {
 
         var themeObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(KeyboardTheme())) as! [String: Any]
         themeObject.removeValue(forKey: "keyboardLayouts")
+        // 前の版には変換候補の文字色も無い
+        themeObject.removeValue(forKey: "candidateTextColor")
         themeObject["keyboardLayout"] = layoutObject
         let data = try JSONSerialization.data(withJSONObject: themeObject)
         let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
@@ -252,6 +254,29 @@ struct MeltypeCoreKitTests {
             #expect(decoded.keyboardLayouts[layout].symbolPage1.isEnabled)
             #expect(decoded.keyboardLayouts[layout].symbolPage2.isEnabled)
         }
+        #expect(decoded.candidateTextColor == decoded.representativeBackgroundColor.contrastingTextColor)
+    }
+
+    @Test("KeyCountLog reads keycount.json and maps counts to keyboard keys")
+    func keyCountLogMapping() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("meltype-keycount-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = #"{"Total":12,"Keys":{"Q":5," ":3,"BackSpace":2,"Enter":1,"。":1},"Days":{"2027-01-01":12},"Hours":[0,0,0,0,0,0,0,0,0,0,0,0,12,0,0,0,0,0,0,0,0,0,0,0]}"#
+        try Data(json.utf8).write(to: directory.appendingPathComponent(KeyCountLog.fileName))
+
+        let snapshot = try #require(KeyCountLog.load(directory: directory))
+        #expect(snapshot.total == 12)
+        #expect(snapshot.keys["Q"] == 5)
+        #expect(KeyCountLog.count(for: KeySpec(id: "r0_0_q", action: .romaji("q"), label: "q"), in: snapshot.keys) == 5)
+        #expect(KeyCountLog.count(for: KeySpec(id: "space", action: .space, label: "空白"), in: snapshot.keys) == 3)
+        #expect(KeyCountLog.count(for: KeySpec(id: "del", action: .delete, label: "⌫"), in: snapshot.keys) == 2)
+        #expect(KeyCountLog.count(for: KeySpec(id: "enter", action: .enter, label: "改行"), in: snapshot.keys) == 1)
+        #expect(KeyCountLog.count(for: KeySpec(id: "s_period", action: .text("。"), label: "。"), in: snapshot.keys) == 1)
+        #expect(KeyCountLog.count(for: KeySpec(id: "s_kaomoji", action: .text("^^"), label: "^^"), in: snapshot.keys) == 0)
+        #expect(KeyCountLog.count(for: KeySpec(id: "shift", action: .shift, label: "⇧"), in: snapshot.keys) == 0)
+        #expect(KeyCountLog.load(directory: directory.appendingPathComponent("missing")) == nil)
     }
 
     @Test("KeyboardTheme round-trips and color helpers classify contrast")
@@ -268,6 +293,7 @@ struct MeltypeCoreKitTests {
         theme.keyTextColor = RGBAColor(hex: 0x123456)
         theme.specialKeyTextColor = RGBAColor(hex: 0xABCDEF)
         theme.specialKeyBorderColor = RGBAColor(hex: 0xFF0000, alpha: 0.5)
+        theme.candidateTextColor = RGBAColor(hex: 0x336699)
         theme.popupSize = 1.3
         theme.keyboardLayouts.romaji.emoji.row = 1
         theme.keyboardLayouts.romaji.comma.isEnabled = false
@@ -283,6 +309,7 @@ struct MeltypeCoreKitTests {
         #expect(abs((zoomed.width * 4000) / (zoomed.height * 3000) - ThemeImageCrop.keyboardAspectRatio) < 0.001)
         #expect(decoded.keyTextColor == RGBAColor(hex: 0x123456))
         #expect(decoded.specialKeyTextColor == RGBAColor(hex: 0xABCDEF))
+        #expect(decoded.candidateTextColor == RGBAColor(hex: 0x336699))
         #expect(decoded.keyboardLayouts.romaji.emoji.row == 1)
         #expect(!decoded.keyboardLayouts.romaji.comma.isEnabled)
         #expect(decoded.keyboardLayouts.qwerty == .default)

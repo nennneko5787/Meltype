@@ -478,6 +478,9 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
     public var popupTextColor: RGBAColor
     public var popupSize: Double
 
+    /// 変換候補 (候補バー・候補一覧) の文字色。
+    public var candidateTextColor: RGBAColor
+
     public var keyboardLayouts: ThemeKeyboardLayouts
 
     public init() {
@@ -503,6 +506,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         popupBackgroundColor = RGBAColor(hex: 0x2C2C2E)
         popupTextColor = RGBAColor(hex: 0xFFFFFF)
         popupSize = 1
+        candidateTextColor = RGBAColor(hex: 0xFFFFFF)
         keyboardLayouts = .default
     }
 
@@ -511,7 +515,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale
         case keyBackgroundEnabled, keyBackgroundColor, keyTextColor, keyBorderEnabled, keyBorderColor
         case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyTextColor, specialKeyBorderEnabled, specialKeyBorderColor
-        case popupBackgroundColor, popupTextColor, popupSize, keyboardLayouts
+        case popupBackgroundColor, popupTextColor, popupSize, candidateTextColor, keyboardLayouts
         // 前の版は配列ごとに分かれていない 1 つの配置を keyboardLayout に保存していた。
         case keyboardLayout
     }
@@ -550,6 +554,8 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         popupBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupBackgroundColor) ?? base.popupBackgroundColor
         popupTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupTextColor) ?? base.popupTextColor
         popupSize = try c.decodeIfPresent(Double.self, forKey: .popupSize) ?? base.popupSize
+        let storedCandidateTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .candidateTextColor)
+        candidateTextColor = storedCandidateTextColor ?? base.candidateTextColor
         if let layouts = try c.decodeIfPresent(ThemeKeyboardLayouts.self, forKey: .keyboardLayouts) {
             keyboardLayouts = layouts
         } else if let legacy = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .keyboardLayout) {
@@ -575,6 +581,10 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
                 ? specialKeyBackgroundColor.blended(over: representativeBackgroundColor)
                 : representativeBackgroundColor
             specialKeyTextColor = background.contrastingTextColor
+        }
+        // 変換候補の文字色が無かった版は、今までの自動の文字色 (背景とのコントラスト) を引き継ぐ。
+        if storedCandidateTextColor == nil {
+            candidateTextColor = representativeBackgroundColor.contrastingTextColor
         }
     }
 
@@ -603,6 +613,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         try c.encode(popupBackgroundColor, forKey: .popupBackgroundColor)
         try c.encode(popupTextColor, forKey: .popupTextColor)
         try c.encode(popupSize, forKey: .popupSize)
+        try c.encode(candidateTextColor, forKey: .candidateTextColor)
         try c.encode(keyboardLayouts, forKey: .keyboardLayouts)
     }
 
@@ -630,6 +641,10 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
 
     public var secondaryForegroundColor: RGBAColor {
         foregroundColor.withAlpha(0.72)
+    }
+
+    public var secondaryCandidateTextColor: RGBAColor {
+        candidateTextColor.withAlpha(0.72)
     }
 }
 
@@ -671,6 +686,7 @@ extension KeyboardTheme {
             theme.specialKeyTextColor = (theme.specialKeyBackgroundEnabled
                 ? theme.specialKeyBackgroundColor.blended(over: theme.representativeBackgroundColor)
                 : theme.representativeBackgroundColor).contrastingTextColor
+            theme.candidateTextColor = theme.representativeBackgroundColor.contrastingTextColor
             return KeyboardThemePreset(id: id, name: name, theme: theme)
         }
         return [

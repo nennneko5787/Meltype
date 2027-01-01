@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Meltype Contributors
 
 import MeltypeCoreKit
+import MeltypeKeyboardUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -72,6 +73,7 @@ final class SettingsViewModel: ObservableObject {
     @Published var fileLog: Bool
     @Published var logTypedText: Bool
     @Published var keyCountTotal: Int64?
+    @Published var keyCounts: [String: Int64] = [:]
 
     @Published var sampleText: String = ""
     @Published var words: [UserWordEntry] = []
@@ -147,7 +149,9 @@ final class SettingsViewModel: ObservableObject {
         self.keyCountMode = storedKeyCount == "Off" ? "Off" : "Count"
         self.fileLog = config.boolean(forKey: "FileLog") ?? false
         self.logTypedText = config.boolean(forKey: "LogTypedText") ?? false
-        self.keyCountTotal = Self.readKeyCountTotal(directory: dir)
+        let keyCount = KeyCountLog.load(directory: dir)
+        self.keyCountTotal = keyCount?.total
+        self.keyCounts = keyCount?.keys ?? [:]
 
         reloadDictionary()
     }
@@ -461,18 +465,9 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func reloadKeyCount() {
-        keyCountTotal = Self.readKeyCountTotal(directory: dataDir)
-    }
-
-    private static func readKeyCountTotal(directory: URL) -> Int64? {
-        let url = directory.appendingPathComponent("keycount.json")
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        if let number = object["Total"] as? NSNumber { return number.int64Value }
-        if let number = object["total"] as? NSNumber { return number.int64Value }
-        return nil
+        let snapshot = KeyCountLog.load(directory: dataDir)
+        keyCountTotal = snapshot?.total
+        keyCounts = snapshot?.keys ?? [:]
     }
 
     func previewHiragana(_ input: String) -> String {
@@ -570,7 +565,9 @@ private enum ThemeEditorTarget: Identifiable {
 
 struct MainSettingsView: View {
     @StateObject private var model = SettingsViewModel()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var themeEditorTarget: ThemeEditorTarget?
+    @State private var keyCountLayout: LayoutId = .romaji
 
     private func boolBinding(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, Bool>, key: String) -> Binding<Bool> {
         Binding(
@@ -758,6 +755,42 @@ struct MainSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Button("表示を更新") { model.reloadKeyCount() }
+                        if let total = model.keyCountTotal, total > 0, !model.keyCounts.isEmpty {
+                            Picker("キーボードの配列", selection: $keyCountLayout) {
+                                Text("日本語").tag(LayoutId.romaji)
+                                Text("英語").tag(LayoutId.qwerty)
+                                Text("記号").tag(LayoutId.symbols)
+                                Text("記号2").tag(LayoutId.symbols2)
+                            }
+                            .pickerStyle(.segmented)
+                            Color.clear
+                                .aspectRatio(CGFloat(SettingsViewModel.keyboardAspectRatio(scale: model.theme.keyboardHeightScale)), contentMode: .fit)
+                                .overlay(
+                                    KeyboardPreviewSurface(
+                                        theme: model.theme,
+                                        backgroundImage: model.themeBackgroundCroppedImage,
+                                        layout: keyCountLayout,
+                                        originLetterLayout: .romaji,
+                                        enterLabel: keyCountLayout == .qwerty ? "return" : "改行",
+                                        needsGlobeKey: true,
+                                        shiftMode: .off,
+                                        keyCounts: model.keyCounts
+                                    )
+                                    .allowsHitTesting(false)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                )
+                            Text("キーの右上の数字が打鍵数です (0 はまだ記録がないキー)。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("キーボードを使うと、キーごとの回数がここに表示されます。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Toggle("ファイルにログを書く (meltype.log)", isOn: boolBinding(\.fileLog, key: "FileLog"))
                     Toggle("ログに入力した文字を残す", isOn: boolBinding(\.logTypedText, key: "LogTypedText"))
@@ -779,6 +812,11 @@ struct MainSettingsView: View {
             .navigationTitle("Meltype")
             .onAppear {
                 model.reloadKeyCount()
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active {
+                    model.reloadKeyCount()
+                }
             }
             .fullScreenCover(item: $themeEditorTarget, onDismiss: {
                 model.finishThemeEditing()
