@@ -1,0 +1,13 @@
+# Build & generated artifacts
+build/
+Frameworks/
+*.xcodeproj
+*.xcworkspace
+MeltypeCoreKit/.build/
+MeltypeCoreKit/.swiftpm/
+
+# Xcode & macOS user state
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.DS_Store

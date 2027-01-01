@@ -12,9 +12,10 @@
 | Linux: IBus / fcitx5、apt / dnf | [Linux](LINUX.md) |
 | Linux: GUI のない端末・pty | [TTY](TTY.md) |
 | Android: QWERTY ソフトウェアキーボード | [Android](ANDROID.md) |
+| iOS: QWERTY ソフトウェアキーボード | [iOS](IOS.md) |
 | 通信・保存するデータ・脆弱性の報告 | [セキュリティ](../SECURITY.md) |
 
-Android はプレビュー版です。Android の APK は、デスクトップ版とは別の `android-v<版>` のプレリリースで配布します。
+Android・iOS はプレビュー版です。Android の APK は、デスクトップ版とは別の `android-v<版>` のプレリリースで配布します。
 
 ## 開発・配布する
 
@@ -28,6 +29,7 @@ Android はプレビュー版です。Android の APK は、デスクトップ�
 | TTY 版のビルド | [tui/README.md](../tui/README.md) |
 | Android の実装・ビルド | [android/README.md](../android/README.md) |
 | Android の署名・公開 | [Android の署名と配布](../android/docs/SIGNING-DISTRIBUTION.md) |
+| iOS の実装・ビルド | [ios/README.md](../ios/README.md) |
 | Mozc / Mozc-UT 辞書データの組み込み | [native/mozc/README.md](../native/mozc/README.md) |
 | 性能計測 | [src/Meltype.Core.DevTools/PERFORMANCE.md](../src/Meltype.Core.DevTools/PERFORMANCE.md) |
 | ブラウザーでの実 IME テスト | [linux/ime-tests/README.md](../linux/ime-tests/README.md) |

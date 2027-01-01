@@ -47,6 +47,7 @@ CONTRIBUTING.md の原則「打ち方は変えさせない」を守るための�
 | Linux: fcitx5 | `linux/fcitx5/meltype.cpp` | `libMeltypeNative.so` を dlopen する |
 | 端末 (pty) | `tui/meltype-tty` | 同じフォルダーの `libMeltypeNative.so` を dlopen する。`tui/build.sh` が同梱する |
 | Android | `android/app/src/main/kotlin/app/meltype/keyboard/KeyboardService.kt`・`core/ImeJson.kt` (イベントと応答の JSON) | `src/Meltype.Core.CApi` を Android 向けにビルドした `libMeltypeNative.so` を JNI (`android/app/src/main/cpp/meltype_jni.cpp`) から呼ぶ |
+| iOS | `ios/MeltypeKeyboard/KeyboardViewController.swift`・`ios/MeltypeCoreKit/Sources/MeltypeCoreKit/ImeJson.swift` (イベントと応答の JSON) | `src/Meltype.Core.CApi` を iOS 向けにビルドした `MeltypeNative.framework` を `ios/MeltypeCoreKit/Sources/CMeltypeBridge` から dlopen する |
 
 変換エンジンは Core 内の `MeltCore` (`meltype.dic` を読み込み、インプロセスで同期変換) を使う。Zenzai は llama.cpp の `llama-server` を別プロセスで実行する (Android には Zenzai を同梱しない)。
 
@@ -111,7 +112,7 @@ CONTRIBUTING.md の原則「打ち方は変えさせない」を守るための�
 
 OS 間の差分はできるだけ作らない。差分をなくすときは足りない OS に足す (その OS の標準の機能で同じ使い方ができるなら、足さなくてよい)。ある OS から機能を無くしてそろえるのは、機能の削除として扱う。
 
-`src/Meltype.Windows`・`src/Meltype.Core.CApi` (Core を C の関数で公開する層)・`native/tip/`・`mac/`・`linux/`・`android/` はプラットフォーム層で、OS の事実を読む・結果を書く・画面を描画するだけにする。
+`src/Meltype.Windows`・`src/Meltype.Core.CApi` (Core を C の関数で公開する層)・`native/tip/`・`mac/`・`linux/`・`android/`・`ios/` はプラットフォーム層で、OS の事実を読む・結果を書く・画面を描画するだけにする。
 
 - 機能の判定と処理は、1 つの OS でしか使わない機能も `src/Meltype.Core` に書く。プラットフォーム層からは呼ぶだけにする
 - OS の API を呼ぶ機能は、Core でビルドできれば (P/Invoke・COM の関数表を直接呼ぶ。NativeAOT で動作する) Core に置く。機能のフォルダーに OS の名前を付けて並べ (`NowPlaying/WindowsMediaSession.cs`)、`OperatingSystem.IsWindows()` などで選択する。Windows の API には `[SupportedOSPlatform("windows")]` を付ける

@@ -14,6 +14,7 @@
 - [ ] macOS
 - [ ] Linux (fcitx5)
 - [ ] Linux (IBus)
+- [ ] iOS
 
 ## 確認したこと
 
