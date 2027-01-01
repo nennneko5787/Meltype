@@ -162,57 +162,21 @@ struct ThemeSettingsView: View {
                 .padding(.vertical, 4)
             }
 
-            Section("保存したテーマ") {
-                HStack(spacing: 8) {
-                    TextField("名前を付けて今のテーマを保存", text: $newThemeName)
-                    Button("保存") {
-                        if model.saveCurrentTheme(named: newThemeName) {
-                            newThemeName = ""
-                            themeSaveMessage = "テーマを保存しました。"
-                        } else {
-                            themeSaveMessage = model.errorMessage
-                        }
+            Section("テーマの保存") {
+                TextField("テーマ名", text: $newThemeName)
+                Button("この名前で保存") {
+                    if model.saveCurrentTheme(named: newThemeName) {
+                        let savedName = newThemeName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        newThemeName = ""
+                        themeSaveMessage = "「\(savedName)」として保存しました。ホームのテーマ一覧に追加されます。"
+                    } else {
+                        themeSaveMessage = model.errorMessage
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
                 if let themeSaveMessage {
                     Text(themeSaveMessage)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                }
-                if model.savedThemes.isEmpty {
-                    Text("保存したテーマはまだありません。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(model.savedThemes) { saved in
-                        HStack(alignment: .center, spacing: 10) {
-                            SavedThemeThumbnail(saved: saved)
-                                .frame(width: 104)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(saved.name)
-                                    .font(.subheadline.weight(.medium))
-                                Text(saved.theme.backgroundMode.displayName)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("読み込む") {
-                                model.loadSavedTheme(saved)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            Button {
-                                model.deleteSavedTheme(saved)
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.red)
-                            .accessibilityLabel("保存したテーマを削除")
-                        }
-                    }
                 }
             }
 
@@ -379,50 +343,5 @@ struct ThemeSettingsView: View {
                 KeyLayoutEditorView(model: model)
             }
         }
-    }
-}
-
-
-/// 保存したテーマのサムネイル (実際のキーボードのプレビュー)。
-private struct SavedThemeThumbnail: View {
-    let saved: SavedKeyboardTheme
-    @State private var backgroundImage: UIImage?
-
-    var body: some View {
-        let ratio = SettingsViewModel.keyboardAspectRatio(scale: saved.theme.keyboardHeightScale)
-        Color.clear
-            .aspectRatio(CGFloat(ratio), contentMode: .fit)
-            .overlay(
-                KeyboardPreviewSurface(
-                    theme: saved.theme,
-                    backgroundImage: backgroundImage,
-                    layout: .romaji,
-                    originLetterLayout: .romaji,
-                    enterLabel: "改行",
-                    needsGlobeKey: true,
-                    shiftMode: .off
-                )
-                .allowsHitTesting(false)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
-            )
-            .onAppear { loadImage() }
-            .onChange(of: saved.id) { _ in loadImage() }
-    }
-
-    private func loadImage() {
-        guard let fileName = saved.theme.backgroundImageFileName, !fileName.isEmpty else {
-            backgroundImage = nil
-            return
-        }
-        let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: true)
-        guard let original = UIImage(contentsOfFile: url.path) else {
-            backgroundImage = nil
-            return
-        }
-        backgroundImage = saved.theme.backgroundImageCrop.croppedImage(from: original)
     }
 }

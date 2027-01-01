@@ -308,6 +308,20 @@ final class SettingsViewModel: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func renameSavedTheme(_ saved: SavedKeyboardTheme, to rawName: String) -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            errorMessage = "テーマの名前を入力してください。"
+            return false
+        }
+        guard let index = savedThemes.firstIndex(where: { $0.id == saved.id }) else { return false }
+        savedThemes[index].name = name
+        CoreConfig.saveSavedThemes(savedThemes)
+        errorMessage = nil
+        return true
+    }
+
     func loadSavedTheme(_ saved: SavedKeyboardTheme) {
         let directory = CoreConfig.resolveDataDirectory(hasFullAccess: true)
         var next = saved.theme
@@ -445,6 +459,8 @@ final class SettingsViewModel: ObservableObject {
 
 struct MainSettingsView: View {
     @StateObject private var model = SettingsViewModel()
+    @State private var editingSavedTheme: SavedKeyboardTheme?
+    @State private var editingSavedThemeName = ""
 
     private func boolBinding(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, Bool>, key: String) -> Binding<Bool> {
         Binding(
@@ -490,13 +506,43 @@ struct MainSettingsView: View {
                     TextField("ここをタップして Meltype に切り替え", text: $model.sampleText)
                 }
 
+                Section("保存したテーマ") {
+                    if model.savedThemes.isEmpty {
+                        Text("保存したテーマはまだありません。「テーマ・背景・キー配置」で名前を付けて保存できます。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(model.savedThemes) { saved in
+                                    SavedThemeCard(
+                                        saved: saved,
+                                        onApply: { model.loadSavedTheme(saved) },
+                                        onEdit: {
+                                            editingSavedTheme = saved
+                                            editingSavedThemeName = saved.name
+                                        },
+                                        onDelete: { model.deleteSavedTheme(saved) }
+                                    )
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        }
+                        .listRowInsets(EdgeInsets())
+                        Text("タップでテーマを反映、右上の「…」から名前の編集と削除ができます。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("テーマ") {
                     NavigationLink {
                         ThemeSettingsView(model: model)
                     } label: {
                         Label("テーマ・背景・キー配置", systemImage: "paintpalette")
                     }
-                    Text("背景 (単色・グラデーション・画像)、キーの色と枠線、ポップアップ、キーボードの高さ、キーの配置を変えられます。")
+                    Text("背景 (単色・グラデーション・画像)、キーの色と枠線、ポップアップ、キーボードの高さ、キーの配置を変えられます。変更したら「テーマ名」を付けて保存できます。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -634,6 +680,27 @@ struct MainSettingsView: View {
             .navigationTitle("Meltype")
             .onAppear {
                 model.reloadKeyCount()
+            }
+            .alert(
+                "テーマ名を編集",
+                isPresented: Binding(
+                    get: { editingSavedTheme != nil },
+                    set: { if !$0 { editingSavedTheme = nil } }
+                )
+            ) {
+                TextField("テーマ名", text: $editingSavedThemeName)
+                Button("キャンセル", role: .cancel) {
+                    editingSavedTheme = nil
+                }
+                Button("保存") {
+                    if let target = editingSavedTheme {
+                        _ = model.renameSavedTheme(target, to: editingSavedThemeName)
+                    }
+                    editingSavedTheme = nil
+                }
+                .disabled(editingSavedThemeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("保存したテーマの名前を変更します。")
             }
         }
     }
