@@ -787,78 +787,16 @@ private struct CandidateBarView: View {
     let onToggleExpand: () -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            ScrollViewReader { scrollProxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: isPadStyle ? 4 : 6) {
-                        if state.candidates.isEmpty {
-                            let base = state.isJapaneseMode ? "あ" : "A"
-                            let title = "\(base)  Meltype"
-                            Text(title)
-                                .font(.system(size: isPadStyle ? 13 : 12, weight: .regular))
-                                .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                        } else {
-                            ForEach(Array(state.candidates.enumerated()), id: \.element.id) { idx, choice in
-                                Button {
-                                    onSelect(choice)
-                                } label: {
-                                    Text(choice.label)
-                                        .font(.system(size: isPadStyle ? 18 : 16, weight: idx == state.selectedIndex ? .medium : .regular))
-                                        .foregroundStyle(theme.candidateTextColor.swiftUIColor)
-                                        .padding(.horizontal, isPadStyle ? 14 : 11)
-                                        .padding(.vertical, 6)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .fill(idx == state.selectedIndex && theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
-                                                .shadow(
-                                                    color: idx == state.selectedIndex && theme.keyBackgroundEnabled ? Color.black.opacity(0.2) : Color.clear,
-                                                    radius: 0,
-                                                    x: 0,
-                                                    y: 1
-                                                )
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .id(choice.id)
-
-                                if idx + 1 < state.candidates.count {
-                                    Rectangle()
-                                        .fill(theme.secondaryCandidateTextColor.swiftUIColor.opacity(0.3))
-                                        .frame(width: 1, height: 18)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                }
-                .onChange(of: state.selectedIndex) { newIdx in
-                    guard let newIdx, newIdx >= 0, newIdx < state.candidates.count else { return }
-                    let targetId = state.candidates[newIdx].id
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        scrollProxy.scrollTo(targetId, anchor: .center)
-                    }
-                }
-                .onChange(of: state.candidates.first?.label) { _ in
-                    guard let firstId = state.candidates.first?.id,
-                          state.selectedIndex == nil || state.selectedIndex == 0 else { return }
-                    scrollProxy.scrollTo(firstId, anchor: .leading)
-                }
-            }
-
-            if state.candidates.count > 3 || isExpanded {
-                Button(action: onToggleExpand) {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: isPadStyle ? 15 : 13, weight: .medium))
-                        .foregroundStyle(theme.secondaryCandidateTextColor.swiftUIColor)
-                        .frame(width: isPadStyle ? 36 : 32, height: isPadStyle ? 36 : 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isExpanded ? "候補一覧を閉じる" : "すべての候補を表示")
-            }
-        }
+        CandidateBarRepresentable(
+            theme: theme,
+            candidates: state.candidates,
+            selectedIndex: state.selectedIndex,
+            isJapaneseMode: state.isJapaneseMode,
+            isPadStyle: isPadStyle,
+            isExpanded: isExpanded,
+            onSelect: onSelect,
+            onToggleExpand: onToggleExpand
+        )
         .frame(height: isPadStyle ? 46 : 40)
     }
 }
