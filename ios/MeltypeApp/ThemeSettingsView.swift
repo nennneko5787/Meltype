@@ -16,6 +16,8 @@ struct ThemeSettingsView: View {
     @State private var previewShift: ShiftMode = .off
     @State private var newThemeName = ""
     @State private var themeSaveMessage: String?
+    @State private var showingCropEditor = false
+    @State private var showingLayoutEditor = false
 
     private func themeBinding<T>(_ keyPath: WritableKeyPath<KeyboardTheme, T>) -> Binding<T> {
         Binding(
@@ -34,17 +36,6 @@ struct ThemeSettingsView: View {
             set: { color in
                 var next = model.theme
                 next[keyPath: keyPath] = RGBAColor(color)
-                model.updateTheme(next)
-            }
-        )
-    }
-
-    private var cropBinding: Binding<ThemeImageCrop> {
-        Binding(
-            get: { model.theme.backgroundImageCrop },
-            set: { crop in
-                var next = model.theme
-                next.backgroundImageCrop = crop
                 model.updateTheme(next)
             }
         )
@@ -268,24 +259,12 @@ struct ThemeSettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
-                    if let image = model.themeBackgroundImage {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("表示領域 (ドラッグで移動、ピンチで拡大・縮小)")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            ThemeImageCropEditor(image: image, crop: cropBinding, aspectRatio: keyboardAspectRatio)
-                            Button("表示領域を中央に戻す") {
-                                var next = model.theme
-                                next.backgroundImageCrop = ThemeImageCrop.aspectFit(
-                                    imageWidth: Double(image.size.width),
-                                    imageHeight: Double(image.size.height),
-                                    aspectRatio: keyboardAspectRatio
-                                )
-                                model.updateTheme(next)
-                            }
-                            .font(.footnote)
+                    if model.themeBackgroundImage != nil {
+                        Button {
+                            showingCropEditor = true
+                        } label: {
+                            Label("表示領域を調整…", systemImage: "crop")
                         }
-                        .padding(.vertical, 4)
                     }
                     if model.theme.backgroundImageFileName != nil {
                         Button("背景画像を外す", role: .destructive) {
@@ -372,8 +351,8 @@ struct ThemeSettingsView: View {
             }
 
             Section("キーの配置 (ドラッグアンドドロップ)") {
-                NavigationLink {
-                    KeyLayoutEditorView(model: model)
+                Button {
+                    showingLayoutEditor = true
                 } label: {
                     Label("キーの配置を編集", systemImage: "hand.draw")
                 }
@@ -390,6 +369,16 @@ struct ThemeSettingsView: View {
             }
         }
         .navigationTitle("テーマとキー配置")
+        .fullScreenCover(isPresented: $showingCropEditor) {
+            NavigationStack {
+                BackgroundCropEditorView(model: model)
+            }
+        }
+        .fullScreenCover(isPresented: $showingLayoutEditor) {
+            NavigationStack {
+                KeyLayoutEditorView(model: model)
+            }
+        }
     }
 }
 

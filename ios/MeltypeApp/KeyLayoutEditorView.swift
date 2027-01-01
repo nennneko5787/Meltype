@@ -10,6 +10,7 @@ import UIKit
 /// フォーム (スクロールする画面) の外に置き、独自のドラッグ操作で動かすので、編集画面自体は動かない。
 struct KeyLayoutEditorView: View {
     @ObservedObject var model: SettingsViewModel
+    @Environment(\.dismiss) private var dismiss
     @State private var layout: LayoutId = .romaji
     @State private var originLetterLayout: LayoutId = .romaji
     @State private var dragState: DragState?
@@ -98,6 +99,11 @@ struct KeyLayoutEditorView: View {
         .coordinateSpace(name: "keyLayoutEditor")
         .navigationTitle("キーの配置")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("閉じる") { dismiss() }
+            }
+        }
         .onPreferenceChange(EditorFramesKey.self) { frames = $0 }
         .overlay(alignment: .topLeading) {
             if let dragState {
@@ -229,7 +235,24 @@ struct KeyLayoutEditorView: View {
 
         let relativeY = (local.y - gridBounds.minY) / max(1, gridBounds.height)
         let row = min(3, max(0, Int(relativeY * 4)))
-        let align: ThemeKeyAlign = local.x < keyboardFrame.width / 2 ? .leading : .trailing
+        // 英数字 (4 行目はスペース) の土台の中央で左右を分ける。
+        // キーボード全体の中央で分けると、スペースバーが右に寄っているとき左半分でも右側扱いになる。
+        let rowSpacing = spec.isPadStyle ? CGFloat(10) : CGFloat(9)
+        let rowCount = spec.rowSpecs.count
+        let rowHeight = max(0, (gridBounds.height - rowSpacing * CGFloat(max(0, rowCount - 1))) / CGFloat(max(1, rowCount)))
+        let rowTop = gridBounds.minY + CGFloat(row) * (rowHeight + rowSpacing)
+        let rowBottom = rowTop + rowHeight
+        let baseFrames = keyFrames.filter { item in
+            ThemeConfigurableKey(keySpec: item.key) == nil
+                && item.frame.midY >= rowTop && item.frame.midY <= rowBottom
+        }
+        let splitX: CGFloat
+        if let minX = baseFrames.map(\.frame.minX).min(), let maxX = baseFrames.map(\.frame.maxX).max() {
+            splitX = (minX + maxX) / 2
+        } else {
+            splitX = keyboardFrame.width / 2
+        }
+        let align: ThemeKeyAlign = local.x < splitX ? .leading : .trailing
         model.moveLayoutKey(key, toRow: row, align: align, before: nil)
     }
 }

@@ -209,3 +209,62 @@ private final class ThemeCropUIView: UIView, UIGestureRecognizerDelegate {
         true
     }
 }
+
+
+/// 背景画像の表示領域を調整する専用画面。フォーム (スクロール) の外に出すことで、
+/// ドラッグしても画面全体がスクロールしないようにする。
+struct BackgroundCropEditorView: View {
+    @ObservedObject var model: SettingsViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var cropBinding: Binding<ThemeImageCrop> {
+        Binding(
+            get: { model.theme.backgroundImageCrop },
+            set: { crop in
+                var next = model.theme
+                next.backgroundImageCrop = crop
+                model.updateTheme(next)
+            }
+        )
+    }
+
+    private var keyboardAspectRatio: Double {
+        SettingsViewModel.keyboardAspectRatio(scale: model.theme.keyboardHeightScale)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("ドラッグで表示位置を移動、ピンチで拡大・縮小できます。背景は実際のキーボードと同じ縦横比で表示しています。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let image = model.themeBackgroundImage {
+                ThemeImageCropEditor(image: image, crop: cropBinding, aspectRatio: keyboardAspectRatio)
+                HStack {
+                    Button("表示領域を中央に戻す") {
+                        var next = model.theme
+                        next.backgroundImageCrop = ThemeImageCrop.aspectFit(
+                            imageWidth: Double(image.size.width),
+                            imageHeight: Double(image.size.height),
+                            aspectRatio: keyboardAspectRatio
+                        )
+                        model.updateTheme(next)
+                    }
+                    Spacer()
+                }
+            } else {
+                Text("背景画像が選ばれていません。テーマ設定の「背景画像を選ぶ」から選んでください。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .navigationTitle("背景画像の表示領域")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("閉じる") { dismiss() }
+            }
+        }
+    }
+}
