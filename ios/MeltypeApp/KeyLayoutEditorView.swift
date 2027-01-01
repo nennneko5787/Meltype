@@ -32,7 +32,9 @@ struct KeyLayoutEditorView: View {
     }
 
     private var hiddenKeys: [ThemeConfigurableKey] {
-        ThemeConfigurableKey.allCases.filter { !model.theme.keyboardLayout[$0].isEnabled }
+        ThemeConfigurableKey.allCases.filter { key in
+            key.isAvailable(in: layout) && !model.theme.keyboardLayouts[layout][key].isEnabled
+        }
     }
 
     var body: some View {
@@ -89,7 +91,7 @@ struct KeyLayoutEditorView: View {
                 )
             }
 
-            Text("光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、英数字やスペースのキーの上に落とすとその行の左/右の端へ移動します。何もないところに落とした場合は移動しません。")
+            Text("日本語・英語・記号・記号2 の配列ごとに別々に設定できます。光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、英数字やスペースのキーの上に落とすとその行の左/右の端へ移動します。何もないところに落とした場合は移動しません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,6 +107,11 @@ struct KeyLayoutEditorView: View {
             }
         }
         .onPreferenceChange(EditorFramesKey.self) { frames = $0 }
+        .onChange(of: layout) { newLayout in
+            if newLayout == .romaji || newLayout == .qwerty {
+                originLetterLayout = newLayout
+            }
+        }
         .overlay(alignment: .topLeading) {
             if let dragState {
                 Text(dragState.key.displayName)
@@ -140,7 +147,7 @@ struct KeyLayoutEditorView: View {
             originLetterLayout: originLetterLayout,
             enterLabel: "改行",
             includeDismissKey: false,
-            layoutConfig: model.theme.keyboardLayout
+            layoutConfig: model.theme.keyboardLayouts[layout]
         )
         let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
         return ZStack(alignment: .topLeading) {
@@ -226,8 +233,8 @@ struct KeyLayoutEditorView: View {
         let trayFrame = frames["tray"] ?? .zero
 
         if trayFrame.contains(location) {
-            if source == .keyboard, model.theme.keyboardLayout[key].isEnabled {
-                model.hideLayoutKey(key)
+            if source == .keyboard, model.theme.keyboardLayouts[layout][key].isEnabled {
+                model.hideLayoutKey(key, layout: layout)
             }
             return
         }
@@ -246,7 +253,7 @@ struct KeyLayoutEditorView: View {
             originLetterLayout: originLetterLayout,
             enterLabel: "改行",
             includeDismissKey: false,
-            layoutConfig: model.theme.keyboardLayout
+            layoutConfig: model.theme.keyboardLayouts[layout]
         )
         let keyFrames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
 
@@ -258,8 +265,8 @@ struct KeyLayoutEditorView: View {
             guard let targetKey = ThemeConfigurableKey(keySpec: item.key) else { return false }
             return targetKey != key && item.frame.contains(local)
         }), let targetKey = ThemeConfigurableKey(keySpec: target.key) {
-            let targetConfig = model.theme.keyboardLayout[targetKey]
-            model.moveLayoutKey(key, toRow: targetConfig.clampedRow, align: targetConfig.align, before: targetKey)
+            let targetConfig = model.theme.keyboardLayouts[layout][targetKey]
+            model.moveLayoutKey(key, layout: layout, toRow: targetConfig.clampedRow, align: targetConfig.align, before: targetKey)
             return
         }
 
@@ -289,7 +296,7 @@ struct KeyLayoutEditorView: View {
             splitX = baseKey.frame.midX
         }
         let align: ThemeKeyAlign = local.x < splitX ? .leading : .trailing
-        model.moveLayoutKey(key, toRow: row, align: align, before: nil)
+        model.moveLayoutKey(key, layout: layout, toRow: row, align: align, before: nil)
     }
 }
 

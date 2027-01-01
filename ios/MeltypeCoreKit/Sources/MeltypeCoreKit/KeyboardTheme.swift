@@ -77,6 +77,9 @@ public enum ThemeConfigurableKey: String, Codable, CaseIterable, Sendable, Ident
     case enter
     case delete
     case emoji
+    case shift
+    case symbolPage1
+    case symbolPage2
 
     public var id: String { rawValue }
 
@@ -90,6 +93,20 @@ public enum ThemeConfigurableKey: String, Codable, CaseIterable, Sendable, Ident
         case .enter: "確定・改行"
         case .delete: "一字削除"
         case .emoji: "絵文字"
+        case .shift: "シフト"
+        case .symbolPage1: "「123」"
+        case .symbolPage2: "「#+=」"
+        }
+    }
+
+    /// その配列で表示できる設定可能なキーか。シフトは文字配列だけ、記号ページの切り替えはそれぞれの記号ページだけにある。
+    public func isAvailable(in layout: LayoutId) -> Bool {
+        switch self {
+        case .shift: layout == .romaji || layout == .qwerty
+        case .symbolPage1: layout == .symbols2
+        case .symbolPage2: layout == .symbols
+        case .language, .symbols, .globe, .comma, .period, .enter, .delete, .emoji:
+            true
         }
     }
 
@@ -104,6 +121,9 @@ public enum ThemeConfigurableKey: String, Codable, CaseIterable, Sendable, Ident
         case "enter": self = .enter
         case "del": self = .delete
         case "emoji": self = .emoji
+        case "shift": self = .shift
+        case "sym1": self = .symbolPage1
+        case "sym2": self = .symbolPage2
         default: return nil
         }
     }
@@ -150,6 +170,9 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
     public var enter: ThemeKeyConfig
     public var delete: ThemeKeyConfig
     public var emoji: ThemeKeyConfig
+    public var shift: ThemeKeyConfig
+    public var symbolPage1: ThemeKeyConfig
+    public var symbolPage2: ThemeKeyConfig
 
     public init(
         language: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 3, align: .leading, order: 2),
@@ -159,7 +182,10 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
         period: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 3, align: .trailing, order: 0),
         enter: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 3, align: .trailing, order: 1),
         delete: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 2, align: .trailing, order: 0),
-        emoji: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 3, align: .leading, order: 4)
+        emoji: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 3, align: .leading, order: 4),
+        shift: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 2, align: .leading, order: 0),
+        symbolPage1: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 2, align: .leading, order: 0),
+        symbolPage2: ThemeKeyConfig = ThemeKeyConfig(isEnabled: true, row: 2, align: .leading, order: 0)
     ) {
         self.language = language
         self.symbols = symbols
@@ -169,6 +195,45 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
         self.enter = enter
         self.delete = delete
         self.emoji = emoji
+        self.shift = shift
+        self.symbolPage1 = symbolPage1
+        self.symbolPage2 = symbolPage2
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case language, symbols, globe, comma, period, enter, delete, emoji
+        case shift, symbolPage1, symbolPage2
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let base = ThemeKeyboardLayout()
+        language = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .language) ?? base.language
+        symbols = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .symbols) ?? base.symbols
+        globe = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .globe) ?? base.globe
+        comma = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .comma) ?? base.comma
+        period = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .period) ?? base.period
+        enter = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .enter) ?? base.enter
+        delete = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .delete) ?? base.delete
+        emoji = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .emoji) ?? base.emoji
+        shift = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .shift) ?? base.shift
+        symbolPage1 = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .symbolPage1) ?? base.symbolPage1
+        symbolPage2 = try c.decodeIfPresent(ThemeKeyConfig.self, forKey: .symbolPage2) ?? base.symbolPage2
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(language, forKey: .language)
+        try c.encode(symbols, forKey: .symbols)
+        try c.encode(globe, forKey: .globe)
+        try c.encode(comma, forKey: .comma)
+        try c.encode(period, forKey: .period)
+        try c.encode(enter, forKey: .enter)
+        try c.encode(delete, forKey: .delete)
+        try c.encode(emoji, forKey: .emoji)
+        try c.encode(shift, forKey: .shift)
+        try c.encode(symbolPage1, forKey: .symbolPage1)
+        try c.encode(symbolPage2, forKey: .symbolPage2)
     }
 
     public static let `default` = ThemeKeyboardLayout()
@@ -184,6 +249,9 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
             case .enter: enter
             case .delete: delete
             case .emoji: emoji
+            case .shift: shift
+            case .symbolPage1: symbolPage1
+            case .symbolPage2: symbolPage2
             }
         }
         set {
@@ -196,6 +264,70 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
             case .enter: enter = newValue
             case .delete: delete = newValue
             case .emoji: emoji = newValue
+            case .shift: shift = newValue
+            case .symbolPage1: symbolPage1 = newValue
+            case .symbolPage2: symbolPage2 = newValue
+            }
+        }
+    }
+}
+
+/// 配列 (日本語・英語・記号・記号2) ごとのキー配置。配列ごとに別々に編集できる。
+public struct ThemeKeyboardLayouts: Codable, Equatable, Sendable {
+    public var romaji: ThemeKeyboardLayout
+    public var qwerty: ThemeKeyboardLayout
+    public var symbols: ThemeKeyboardLayout
+    public var symbols2: ThemeKeyboardLayout
+
+    public init(
+        romaji: ThemeKeyboardLayout = .default,
+        qwerty: ThemeKeyboardLayout = .default,
+        symbols: ThemeKeyboardLayout = .default,
+        symbols2: ThemeKeyboardLayout = .default
+    ) {
+        self.romaji = romaji
+        self.qwerty = qwerty
+        self.symbols = symbols
+        self.symbols2 = symbols2
+    }
+
+    public static let `default` = ThemeKeyboardLayouts()
+
+    private enum CodingKeys: String, CodingKey {
+        case romaji, qwerty, symbols, symbols2
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        romaji = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .romaji) ?? .default
+        qwerty = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .qwerty) ?? .default
+        symbols = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .symbols) ?? .default
+        symbols2 = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .symbols2) ?? .default
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(romaji, forKey: .romaji)
+        try c.encode(qwerty, forKey: .qwerty)
+        try c.encode(symbols, forKey: .symbols)
+        try c.encode(symbols2, forKey: .symbols2)
+    }
+
+    public subscript(layout: LayoutId) -> ThemeKeyboardLayout {
+        get {
+            switch layout {
+            case .romaji: romaji
+            case .qwerty: qwerty
+            case .symbols: symbols
+            case .symbols2: symbols2
+            }
+        }
+        set {
+            switch layout {
+            case .romaji: romaji = newValue
+            case .qwerty: qwerty = newValue
+            case .symbols: symbols = newValue
+            case .symbols2: symbols2 = newValue
             }
         }
     }
@@ -346,7 +478,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
     public var popupTextColor: RGBAColor
     public var popupSize: Double
 
-    public var keyboardLayout: ThemeKeyboardLayout
+    public var keyboardLayouts: ThemeKeyboardLayouts
 
     public init() {
         backgroundMode = .solid
@@ -371,7 +503,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         popupBackgroundColor = RGBAColor(hex: 0x2C2C2E)
         popupTextColor = RGBAColor(hex: 0xFFFFFF)
         popupSize = 1
-        keyboardLayout = .default
+        keyboardLayouts = .default
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -379,7 +511,9 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale
         case keyBackgroundEnabled, keyBackgroundColor, keyTextColor, keyBorderEnabled, keyBorderColor
         case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyTextColor, specialKeyBorderEnabled, specialKeyBorderColor
-        case popupBackgroundColor, popupTextColor, popupSize, keyboardLayout
+        case popupBackgroundColor, popupTextColor, popupSize, keyboardLayouts
+        // 前の版は配列ごとに分かれていない 1 つの配置を keyboardLayout に保存していた。
+        case keyboardLayout
     }
 
     public init(from decoder: Decoder) throws {
@@ -416,7 +550,18 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         popupBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupBackgroundColor) ?? base.popupBackgroundColor
         popupTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupTextColor) ?? base.popupTextColor
         popupSize = try c.decodeIfPresent(Double.self, forKey: .popupSize) ?? base.popupSize
-        keyboardLayout = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .keyboardLayout) ?? base.keyboardLayout
+        if let layouts = try c.decodeIfPresent(ThemeKeyboardLayouts.self, forKey: .keyboardLayouts) {
+            keyboardLayouts = layouts
+        } else if let legacy = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .keyboardLayout) {
+            keyboardLayouts = ThemeKeyboardLayouts(
+                romaji: legacy,
+                qwerty: legacy,
+                symbols: legacy,
+                symbols2: legacy
+            )
+        } else {
+            keyboardLayouts = base.keyboardLayouts
+        }
 
         // 文字色の設定が無かった版は、今までの自動の文字色 (背景とのコントラスト) を引き継ぐ。
         if storedKeyTextColor == nil {
@@ -458,7 +603,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         try c.encode(popupBackgroundColor, forKey: .popupBackgroundColor)
         try c.encode(popupTextColor, forKey: .popupTextColor)
         try c.encode(popupSize, forKey: .popupSize)
-        try c.encode(keyboardLayout, forKey: .keyboardLayout)
+        try c.encode(keyboardLayouts, forKey: .keyboardLayouts)
     }
 
     /// 背景の代表色 (候補バーや文字の色を決めるのに使う)。

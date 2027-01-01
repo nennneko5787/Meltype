@@ -126,7 +126,8 @@ public enum ShiftMode: Sendable, Equatable {
 }
 
 /// キーボード配列定義 (iPhone コンパクト配列 / iPad 配列)。
-/// 英数字のキーは固定で、記号・切替などのキーはテーマ (ThemeKeyboardLayout) の位置と表示に従って差し込む。
+/// 英数字のキーは固定で、シフト・記号ページ切り替え・文字/記号切り替えなどのキーは
+/// テーマの配列ごとの設定 (ThemeKeyboardLayout) の位置と表示に従って差し込む。
 public enum KeyLayouts {
     public static func layout(
         for id: LayoutId,
@@ -230,13 +231,6 @@ public enum KeyLayouts {
             accessibilityLabel: "空白",
             widthWeight: isPad ? 6.7 : 3.85
         )
-        let shift = KeySpec(
-            id: "shift",
-            action: .shift,
-            label: "⇧",
-            accessibilityLabel: "シフト",
-            widthWeight: isPad ? 2.1 : 1.35
-        )
         let tab = KeySpec(id: "tab", action: .text("\t"), label: "⇥", accessibilityLabel: "タブ", widthWeight: 1.2)
 
         switch id {
@@ -245,13 +239,13 @@ public enum KeyLayouts {
             let row1 = romajiLetters("asdfghjkl", row: 1, isPad: isPad) + [
                 KeySpec(id: "prolonged", action: .romaji("-"), label: "ー", accessibilityLabel: "長音"),
             ]
-            let row2 = [shift] + romajiLetters("zxcvbnm", row: 2, isPad: isPad)
+            let row2 = romajiLetters("zxcvbnm", row: 2, isPad: isPad)
             return [BaseRow(row0), BaseRow(row1), BaseRow(row2), BaseRow([space])]
 
         case .qwerty:
             let row0 = (isPad ? [tab] : []) + textKeys("qwertyuiop", row: 0, isPad: isPad)
             let row1 = textKeys("asdfghjkl", row: 1, isPad: isPad)
-            let row2 = [shift] + textKeys("zxcvbnm", row: 2, isPad: isPad)
+            let row2 = textKeys("zxcvbnm", row: 2, isPad: isPad)
             return [
                 BaseRow(row0),
                 BaseRow(row1, leadingIndentWeight: isPad ? 0 : 0.5, trailingIndentWeight: isPad ? 0 : 0.5),
@@ -261,7 +255,6 @@ public enum KeyLayouts {
 
         case .symbols:
             let row2 = [
-                KeySpec(id: "sym2", action: .switchLayout(.symbols2), label: "#+=", accessibilityLabel: "記号2ページ", widthWeight: 1.5),
                 KeySpec(id: "s_period", action: .text("。"), label: "。", widthWeight: 1.3),
                 KeySpec(id: "s_comma", action: .text("、"), label: "、", widthWeight: 1.3),
                 KeySpec(id: "s_q", action: .text("?"), label: "?", widthWeight: 1.3),
@@ -277,7 +270,6 @@ public enum KeyLayouts {
 
         case .symbols2:
             let row2 = [
-                KeySpec(id: "sym1", action: .switchLayout(.symbols), label: "123", accessibilityLabel: "記号1ページ", widthWeight: 1.5),
                 KeySpec(id: "s2_period", action: .text("."), label: ".", widthWeight: 1.3),
                 KeySpec(id: "s2_comma", action: .text(","), label: ",", widthWeight: 1.3),
                 KeySpec(id: "s2_q", action: .text("?"), label: "?", widthWeight: 1.3),
@@ -395,6 +387,21 @@ public enum KeyLayouts {
             return KeySpec(id: "del", action: .delete, label: "⌫", accessibilityLabel: "削除", widthWeight: isPad ? 1.3 : 1.65)
         case .emoji:
             return KeySpec(id: "emoji", action: .emoji, label: "😊", accessibilityLabel: "絵文字", widthWeight: 1.0)
+        case .shift:
+            guard key.isAvailable(in: id) else { return nil }
+            return KeySpec(
+                id: "shift",
+                action: .shift,
+                label: "⇧",
+                accessibilityLabel: "シフト",
+                widthWeight: isPad ? 2.1 : 1.35
+            )
+        case .symbolPage1:
+            guard key.isAvailable(in: id) else { return nil }
+            return KeySpec(id: "sym1", action: .switchLayout(.symbols), label: "123", accessibilityLabel: "記号1ページ", widthWeight: 1.5)
+        case .symbolPage2:
+            guard key.isAvailable(in: id) else { return nil }
+            return KeySpec(id: "sym2", action: .switchLayout(.symbols2), label: "#+=", accessibilityLabel: "記号2ページ", widthWeight: 1.5)
         }
     }
 

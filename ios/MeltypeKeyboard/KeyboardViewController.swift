@@ -747,7 +747,7 @@ struct KeyboardRootView: View {
                                     originLetterLayout: model.originLetterLayout,
                                     enterLabel: model.enterLabel,
                                     includeDismissKey: isPad,
-                                    layoutConfig: theme.keyboardLayout
+                                    layoutConfig: theme.keyboardLayouts[model.currentLayout]
                                 ),
                                 shiftMode: model.shiftMode,
                                 theme: theme,

@@ -137,14 +137,18 @@ struct MeltypeCoreKitTests {
         let qwerty = KeyLayouts.qwerty(needsGlobeKey: false)
         #expect(qwerty.rowSpecs[1].leadingIndentWeight == 0.5)
         #expect(qwerty.rowSpecs[1].trailingIndentWeight == 0.5)
+        #expect(qwerty.rows[2].first?.action == .shift)
+        #expect(romaji.rows[2].first?.action == .shift)
 
         let sym1 = KeyLayouts.symbols(needsGlobeKey: false, origin: .romaji)
-        #expect(sym1.rows[2].contains(where: { $0.action == .switchLayout(.symbols2) }))
+        #expect(sym1.rows[2].contains(where: { $0.action == .switchLayout(.symbols2) && $0.id == "sym2" }))
+        #expect(!sym1.rows.contains(where: { row in row.contains(where: { $0.id == "sym1" }) }))
         #expect(sym1.rows[3].contains(where: { $0.action == .backToLetters && $0.label == "あa" }))
         #expect(sym1.rows[3].contains(where: { $0.action == .emoji }))
 
         let sym2 = KeyLayouts.symbols2(needsGlobeKey: false, origin: .qwerty)
-        #expect(sym2.rows[2].contains(where: { $0.action == .switchLayout(.symbols) }))
+        #expect(sym2.rows[2].contains(where: { $0.action == .switchLayout(.symbols) && $0.id == "sym1" }))
+        #expect(!sym2.rows.contains(where: { row in row.contains(where: { $0.id == "sym2" }) }))
         #expect(sym2.rows[3].contains(where: { $0.action == .backToLetters && $0.label == "abc" }))
 
         let searchRomaji = KeyLayouts.layout(for: .romaji, needsGlobeKey: false, enterLabel: ReturnKeyLabel.search.rawValue)
@@ -179,6 +183,77 @@ struct MeltypeCoreKitTests {
         #expect(!noGlobe.rows.contains(where: { row in row.contains(where: { $0.action == .nextInputMode }) }))
     }
 
+    @Test("Key layouts keep separate configs and allow moving shift and symbol page keys")
+    func keyLayoutsPerLayoutCustomization() {
+        var theme = KeyboardTheme()
+        theme.keyboardLayouts.qwerty.shift.row = 1
+        theme.keyboardLayouts.qwerty.shift.align = .trailing
+        theme.keyboardLayouts.qwerty.shift.order = 9
+        theme.keyboardLayouts.symbols.symbolPage2.isEnabled = false
+        theme.keyboardLayouts.symbols2.symbolPage1.row = 0
+        theme.keyboardLayouts.symbols2.symbolPage1.align = .leading
+        theme.keyboardLayouts.symbols2.symbolPage1.order = 0
+
+        let qwerty = KeyLayouts.layout(for: .qwerty, needsGlobeKey: true, layoutConfig: theme.keyboardLayouts.qwerty)
+        let romaji = KeyLayouts.layout(for: .romaji, needsGlobeKey: true, layoutConfig: theme.keyboardLayouts.romaji)
+        let symbols = KeyLayouts.layout(for: .symbols, needsGlobeKey: true, layoutConfig: theme.keyboardLayouts.symbols)
+        let symbols2 = KeyLayouts.layout(for: .symbols2, needsGlobeKey: true, layoutConfig: theme.keyboardLayouts.symbols2)
+
+        #expect(qwerty.rows[1].last?.action == .shift)
+        #expect(!qwerty.rows[2].contains(where: { $0.action == .shift }))
+        #expect(romaji.rows[2].first?.action == .shift)
+        #expect(!symbols.rows.contains(where: { row in row.contains(where: { $0.id == "sym2" }) }))
+        #expect(symbols2.rows[0].first?.id == "sym1")
+        #expect(symbols2.rows[0].first?.action == .switchLayout(.symbols))
+
+        let encoded = try! JSONEncoder().encode(theme)
+        let decoded = try! JSONDecoder().decode(KeyboardTheme.self, from: encoded)
+        #expect(decoded == theme)
+        #expect(decoded.keyboardLayouts.qwerty.shift.row == 1)
+        #expect(decoded.keyboardLayouts.romaji.shift.row == 2)
+        #expect(!decoded.keyboardLayouts.symbols.symbolPage2.isEnabled)
+        #expect(decoded.keyboardLayouts.symbols2.symbolPage1.row == 0)
+
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "shift", action: .shift, label: "⇧")) == .shift)
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "sym1", action: .switchLayout(.symbols), label: "123")) == .symbolPage1)
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "sym2", action: .switchLayout(.symbols2), label: "#+=")) == .symbolPage2)
+        #expect(ThemeConfigurableKey.shift.isAvailable(in: .qwerty))
+        #expect(!ThemeConfigurableKey.shift.isAvailable(in: .symbols))
+        #expect(ThemeConfigurableKey.symbolPage1.isAvailable(in: .symbols2))
+        #expect(!ThemeConfigurableKey.symbolPage1.isAvailable(in: .symbols))
+        #expect(ThemeConfigurableKey.symbolPage2.isAvailable(in: .symbols))
+        #expect(!ThemeConfigurableKey.symbolPage2.isAvailable(in: .symbols2))
+    }
+
+    @Test("KeyboardTheme migrates the legacy single layout to every layout")
+    func keyboardThemeLegacyLayoutMigration() throws {
+        var legacy = ThemeKeyboardLayout.default
+        legacy.emoji.isEnabled = false
+        legacy.language.row = 1
+        legacy.language.align = .leading
+        legacy.language.order = 0
+
+        var layoutObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! [String: Any]
+        // 前の版には shift / symbolPage1 / symbolPage2 が無い
+        layoutObject.removeValue(forKey: "shift")
+        layoutObject.removeValue(forKey: "symbolPage1")
+        layoutObject.removeValue(forKey: "symbolPage2")
+
+        var themeObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(KeyboardTheme())) as! [String: Any]
+        themeObject.removeValue(forKey: "keyboardLayouts")
+        themeObject["keyboardLayout"] = layoutObject
+        let data = try JSONSerialization.data(withJSONObject: themeObject)
+        let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
+
+        for layout in LayoutId.allCases {
+            #expect(!decoded.keyboardLayouts[layout].emoji.isEnabled)
+            #expect(decoded.keyboardLayouts[layout].language.row == 1)
+            #expect(decoded.keyboardLayouts[layout].shift.isEnabled)
+            #expect(decoded.keyboardLayouts[layout].symbolPage1.isEnabled)
+            #expect(decoded.keyboardLayouts[layout].symbolPage2.isEnabled)
+        }
+    }
+
     @Test("KeyboardTheme round-trips and color helpers classify contrast")
     func keyboardThemeCodable() throws {
         var theme = KeyboardTheme()
@@ -194,8 +269,8 @@ struct MeltypeCoreKitTests {
         theme.specialKeyTextColor = RGBAColor(hex: 0xABCDEF)
         theme.specialKeyBorderColor = RGBAColor(hex: 0xFF0000, alpha: 0.5)
         theme.popupSize = 1.3
-        theme.keyboardLayout.emoji.row = 1
-        theme.keyboardLayout.comma.isEnabled = false
+        theme.keyboardLayouts.romaji.emoji.row = 1
+        theme.keyboardLayouts.romaji.comma.isEnabled = false
 
         let data = try JSONEncoder().encode(theme)
         let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
@@ -208,8 +283,9 @@ struct MeltypeCoreKitTests {
         #expect(abs((zoomed.width * 4000) / (zoomed.height * 3000) - ThemeImageCrop.keyboardAspectRatio) < 0.001)
         #expect(decoded.keyTextColor == RGBAColor(hex: 0x123456))
         #expect(decoded.specialKeyTextColor == RGBAColor(hex: 0xABCDEF))
-        #expect(decoded.keyboardLayout.emoji.row == 1)
-        #expect(!decoded.keyboardLayout.comma.isEnabled)
+        #expect(decoded.keyboardLayouts.romaji.emoji.row == 1)
+        #expect(!decoded.keyboardLayouts.romaji.comma.isEnabled)
+        #expect(decoded.keyboardLayouts.qwerty == .default)
 
         #expect(RGBAColor(hex: 0x000000).contrastingTextColor.luminance > 0.9)
         #expect(RGBAColor(hex: 0xFFFFFF).contrastingTextColor.luminance < 0.1)

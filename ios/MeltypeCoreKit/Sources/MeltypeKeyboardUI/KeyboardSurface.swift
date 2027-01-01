@@ -1185,7 +1185,7 @@ public struct KeyboardPreviewSurface: View {
                     originLetterLayout: originLetterLayout,
                     enterLabel: enterLabel,
                     includeDismissKey: false,
-                    layoutConfig: theme.keyboardLayout
+                    layoutConfig: theme.keyboardLayouts[layout]
                 ),
                 shiftMode: shiftMode,
                 theme: theme,

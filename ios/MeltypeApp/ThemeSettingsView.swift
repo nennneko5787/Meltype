@@ -47,7 +47,7 @@ struct ThemeSettingsView: View {
 
     private func applyPreset(_ preset: KeyboardThemePreset) {
         var next = preset.theme
-        next.keyboardLayout = model.theme.keyboardLayout
+        next.keyboardLayouts = model.theme.keyboardLayouts
         next.keyboardHeightScale = model.theme.keyboardHeightScale
         next.backgroundImageFileName = nil
         next.backgroundImageCrop = .full
@@ -356,7 +356,7 @@ struct ThemeSettingsView: View {
                 } label: {
                     Label("キーの配置を編集", systemImage: "hand.draw")
                 }
-                Text("実際のキーボード表示の上で、光っているキーをドラッグして配置を変えられます。キーの上に落としたときだけ移動します。")
+                Text("日本語・英語・記号・記号2 の配列ごとに別々に設定できます。実際のキーボード表示の上で、光っているキーをドラッグして配置を変えられます。キーの上に落としたときだけ移動します。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

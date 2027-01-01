@@ -161,13 +161,24 @@ final class SettingsViewModel: ObservableObject {
         setConfig(symbols, key: "Symbols")
     }
 
-    /// キー配置の 1 つを、指定した行・寄せの位置へ動かす (ドラッグアンドドロップ)。before があればそのキーの前へ。
-    func moveLayoutKey(_ key: ThemeConfigurableKey, toRow row: Int, align: ThemeKeyAlign, before target: ThemeConfigurableKey?) {
-        var layout = theme.keyboardLayout
+    /// 指定した配列のキーを、その配列の指定した行・寄せの位置へ動かす (ドラッグアンドドロップ)。before があればそのキーの前へ。
+    func moveLayoutKey(
+        _ key: ThemeConfigurableKey,
+        layout layoutId: LayoutId,
+        toRow row: Int,
+        align: ThemeKeyAlign,
+        before target: ThemeConfigurableKey?
+    ) {
+        guard key.isAvailable(in: layoutId) else { return }
+        var layouts = theme.keyboardLayouts
+        var layout = layouts[layoutId]
         let clampedRow = min(3, max(0, row))
         var sideKeys = ThemeConfigurableKey.allCases.filter { candidate in
-            candidate != key && layout[candidate].isEnabled
-                && layout[candidate].clampedRow == clampedRow && layout[candidate].align == align
+            candidate.isAvailable(in: layoutId)
+                && candidate != key
+                && layout[candidate].isEnabled
+                && layout[candidate].clampedRow == clampedRow
+                && layout[candidate].align == align
         }.sorted { lhs, rhs in
             let l = layout[lhs], r = layout[rhs]
             return l.order != r.order ? l.order < r.order : (ThemeConfigurableKey.allCases.firstIndex(of: lhs) ?? 0) < (ThemeConfigurableKey.allCases.firstIndex(of: rhs) ?? 0)
@@ -183,19 +194,25 @@ final class SettingsViewModel: ObservableObject {
             layout[candidate].align = align
             layout[candidate].order = index
         }
+        layouts[layoutId] = layout
         var next = theme
-        next.keyboardLayout = layout
+        next.keyboardLayouts = layouts
         updateTheme(next)
     }
 
-    func hideLayoutKey(_ key: ThemeConfigurableKey) {
+    func hideLayoutKey(_ key: ThemeConfigurableKey, layout layoutId: LayoutId) {
+        guard key.isAvailable(in: layoutId) else { return }
+        var layouts = theme.keyboardLayouts
+        var layout = layouts[layoutId]
+        layout[key].isEnabled = false
+        layouts[layoutId] = layout
         var next = theme
-        next.keyboardLayout[key].isEnabled = false
+        next.keyboardLayouts = layouts
         updateTheme(next)
     }
 
-    func showLayoutKey(_ key: ThemeConfigurableKey) {
-        moveLayoutKey(key, toRow: 3, align: .leading, before: nil)
+    func showLayoutKey(_ key: ThemeConfigurableKey, layout layoutId: LayoutId) {
+        moveLayoutKey(key, layout: layoutId, toRow: 3, align: .leading, before: nil)
     }
 
     /// 今の端末のキーボードの背景の縦横比。プレビュー・トリム・実際のキーボードをそろえる。
