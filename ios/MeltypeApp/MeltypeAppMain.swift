@@ -40,6 +40,7 @@ struct UserDictDocument: FileDocument {
 final class SettingsViewModel: ObservableObject {
     @Published var theme = KeyboardTheme()
     @Published var themeBackgroundImage: UIImage?
+    @Published var themeBackgroundCroppedImage: UIImage?
 
     @Published var liveConversion: Bool
     @Published var hapticsEnabled: Bool
@@ -84,9 +85,12 @@ final class SettingsViewModel: ObservableObject {
         self.theme = loadedTheme
         if let fileName = loadedTheme.backgroundImageFileName, !fileName.isEmpty {
             let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: true)
-            self.themeBackgroundImage = UIImage(contentsOfFile: url.path)
+            let original = UIImage(contentsOfFile: url.path)
+            self.themeBackgroundImage = original
+            self.themeBackgroundCroppedImage = original.flatMap { loadedTheme.backgroundImageCrop.croppedImage(from: $0) }
         } else {
             self.themeBackgroundImage = nil
+            self.themeBackgroundCroppedImage = nil
         }
 
         self.liveConversion = config.boolean(forKey: "LiveConversion") ?? true
@@ -142,9 +146,55 @@ final class SettingsViewModel: ObservableObject {
         setConfig(symbols, key: "Symbols")
     }
 
+    /// キー配置の 1 つを、指定した行・寄せの位置へ動かす (ドラッグアンドドロップ)。before があればそのキーの前へ。
+    func moveLayoutKey(_ key: ThemeConfigurableKey, toRow row: Int, align: ThemeKeyAlign, before target: ThemeConfigurableKey?) {
+        var layout = theme.keyboardLayout
+        let clampedRow = min(3, max(0, row))
+        var sideKeys = ThemeConfigurableKey.allCases.filter { candidate in
+            candidate != key && layout[candidate].isEnabled
+                && layout[candidate].clampedRow == clampedRow && layout[candidate].align == align
+        }.sorted { lhs, rhs in
+            let l = layout[lhs], r = layout[rhs]
+            return l.order != r.order ? l.order < r.order : (ThemeConfigurableKey.allCases.firstIndex(of: lhs) ?? 0) < (ThemeConfigurableKey.allCases.firstIndex(of: rhs) ?? 0)
+        }
+        if let target, let index = sideKeys.firstIndex(of: target) {
+            sideKeys.insert(key, at: index)
+        } else {
+            sideKeys.append(key)
+        }
+        for (index, candidate) in sideKeys.enumerated() {
+            layout[candidate].isEnabled = true
+            layout[candidate].row = clampedRow
+            layout[candidate].align = align
+            layout[candidate].order = index
+        }
+        var next = theme
+        next.keyboardLayout = layout
+        updateTheme(next)
+    }
+
+    func hideLayoutKey(_ key: ThemeConfigurableKey) {
+        var next = theme
+        next.keyboardLayout[key].isEnabled = false
+        updateTheme(next)
+    }
+
+    func showLayoutKey(_ key: ThemeConfigurableKey) {
+        moveLayoutKey(key, toRow: 3, align: .leading, before: nil)
+    }
+
     func updateTheme(_ next: KeyboardTheme) {
+        let previous = theme
         theme = next
         CoreConfig.saveTheme(next)
+        if next.backgroundImageFileName != previous.backgroundImageFileName
+            || next.backgroundImageCrop != previous.backgroundImageCrop {
+            if let original = themeBackgroundImage, next.backgroundImageFileName != nil {
+                themeBackgroundCroppedImage = next.backgroundImageCrop.croppedImage(from: original)
+            } else {
+                themeBackgroundCroppedImage = nil
+            }
+        }
     }
 
     @discardableResult
@@ -153,18 +203,28 @@ final class SettingsViewModel: ObservableObject {
             errorMessage = "背景画像を保存できませんでした。"
             return false
         }
+        guard let image = UIImage(data: data) else {
+            errorMessage = "画像を読み込めませんでした。"
+            return false
+        }
         var next = theme
         next.backgroundMode = .image
         next.backgroundImageFileName = fileName
+        next.backgroundImageCrop = ThemeImageCrop.aspectFit(
+            imageWidth: Double(image.size.width),
+            imageHeight: Double(image.size.height)
+        )
+        themeBackgroundImage = image
         updateTheme(next)
-        themeBackgroundImage = UIImage(data: data)
+        themeBackgroundCroppedImage = next.backgroundImageCrop.croppedImage(from: image)
         return true
     }
 
     func resetTheme() {
         let next = KeyboardTheme()
-        updateTheme(next)
         themeBackgroundImage = nil
+        themeBackgroundCroppedImage = nil
+        updateTheme(next)
     }
 
     func reloadKeyCount() {

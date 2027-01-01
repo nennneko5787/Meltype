@@ -186,7 +186,8 @@ struct MeltypeCoreKitTests {
         theme.gradientStartColor = RGBAColor(hex: 0x112233)
         theme.gradientEndColor = RGBAColor(hex: 0xAABBCC)
         theme.gradientAngle = 90
-        theme.backgroundBrightness = -0.25
+        theme.backgroundBrightness = 0.7
+        theme.backgroundImageCrop = ThemeImageCrop.aspectFit(imageWidth: 4000, imageHeight: 3000)
         theme.keyboardHeightScale = 1.2
         theme.keyBackgroundEnabled = false
         theme.specialKeyBorderColor = RGBAColor(hex: 0xFF0000, alpha: 0.5)
@@ -197,6 +198,12 @@ struct MeltypeCoreKitTests {
         let data = try JSONEncoder().encode(theme)
         let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
         #expect(decoded == theme)
+        #expect(abs((decoded.backgroundImageCrop.width * 4000) / (decoded.backgroundImageCrop.height * 3000) - ThemeImageCrop.keyboardAspectRatio) < 0.001)
+        let moved = decoded.backgroundImageCrop.moved(dx: 1, dy: 1)
+        #expect(moved.x == 0 && moved.y == 0)
+        let zoomed = decoded.backgroundImageCrop.zoomed(by: 2, imageWidth: 4000, imageHeight: 3000)
+        #expect(zoomed.width < decoded.backgroundImageCrop.width)
+        #expect(abs((zoomed.width * 4000) / (zoomed.height * 3000) - ThemeImageCrop.keyboardAspectRatio) < 0.001)
         #expect(decoded.keyboardLayout.emoji.row == 1)
         #expect(!decoded.keyboardLayout.comma.isEnabled)
 

@@ -15,6 +15,10 @@ let package = Package(
             name: "MeltypeCoreKit",
             targets: ["MeltypeCoreKit"]
         ),
+        .library(
+            name: "MeltypeKeyboardUI",
+            targets: ["MeltypeKeyboardUI"]
+        ),
         .executable(
             name: "MeltypeCoreSmokeRunner",
             targets: ["MeltypeCoreSmokeRunner"]
@@ -30,6 +34,11 @@ let package = Package(
             name: "MeltypeCoreKit",
             dependencies: ["CMeltypeBridge"],
             path: "Sources/MeltypeCoreKit"
+        ),
+        .target(
+            name: "MeltypeKeyboardUI",
+            dependencies: ["MeltypeCoreKit"],
+            path: "Sources/MeltypeKeyboardUI"
         ),
         .executableTarget(
             name: "MeltypeCoreSmokeRunner",

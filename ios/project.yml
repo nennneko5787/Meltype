@@ -60,6 +60,8 @@ targets:
     dependencies:
       - package: MeltypeCoreKit
         product: MeltypeCoreKit
+      - package: MeltypeCoreKit
+        product: MeltypeKeyboardUI
       - framework: Frameworks/MeltypeNative.xcframework
         embed: true
       - target: MeltypeKeyboard
@@ -88,6 +90,8 @@ targets:
     dependencies:
       - package: MeltypeCoreKit
         product: MeltypeCoreKit
+      - package: MeltypeCoreKit
+        product: MeltypeKeyboardUI
     postBuildScripts:
       - name: Copy Meltype dictionary and notices
         basedOnDependencyAnalysis: false
@@ -101,6 +105,7 @@ targets:
           DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
           mkdir -p "$DEST"
           cp "$DIC" "$DEST/meltype.dic"
+          cp "$SRCROOT/MeltypeKeyboard/emoji.txt" "$DEST/emoji.txt"
           cp "$SRCROOT/../LICENSE" "$DEST/LICENSE"
           cp "$SRCROOT/../THIRD-PARTY-NOTICES.md" "$DEST/THIRD-PARTY-NOTICES.md"
           cp "$SRCROOT/../native/mozc/MOZC-LICENSE.txt" "$DEST/MOZC-LICENSE.txt"

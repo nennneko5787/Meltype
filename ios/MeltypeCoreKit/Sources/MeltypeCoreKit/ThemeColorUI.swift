@@ -36,3 +36,29 @@ extension RGBAColor {
     }
 }
 #endif
+
+#if canImport(SwiftUI) && canImport(UIKit)
+extension ThemeImageCrop {
+    /// 背景画像から表示領域を切り出した UIImage を作る。失敗したら nil。
+    public func croppedImage(from image: UIImage) -> UIImage? {
+        let crop = clamped()
+        let imageWidth = image.size.width
+        let imageHeight = image.size.height
+        guard imageWidth > 0, imageHeight > 0 else { return nil }
+        let rect = CGRect(
+            x: CGFloat(crop.x) * imageWidth,
+            y: CGFloat(crop.y) * imageHeight,
+            width: CGFloat(crop.width) * imageWidth,
+            height: CGFloat(crop.height) * imageHeight
+        ).integral
+        guard rect.width >= 1, rect.height >= 1 else { return nil }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: rect.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(x: -rect.minX, y: -rect.minY, width: imageWidth, height: imageHeight))
+        }
+    }
+}
+#endif

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Meltype Contributors
 
 import MeltypeCoreKit
+import MeltypeKeyboardUI
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -10,6 +11,9 @@ struct ThemeSettingsView: View {
     @ObservedObject var model: SettingsViewModel
     @State private var photoItem: PhotosPickerItem?
     @State private var photoError: String?
+    @State private var previewLayout: LayoutId = .romaji
+    @State private var previewOriginLayout: LayoutId = .romaji
+    @State private var previewShift: ShiftMode = .off
 
     private func themeBinding<T>(_ keyPath: WritableKeyPath<KeyboardTheme, T>) -> Binding<T> {
         Binding(
@@ -33,15 +37,24 @@ struct ThemeSettingsView: View {
         )
     }
 
-    private func layoutBinding(_ key: ThemeConfigurableKey) -> Binding<ThemeKeyConfig> {
+    private var cropBinding: Binding<ThemeImageCrop> {
         Binding(
-            get: { model.theme.keyboardLayout[key] },
-            set: { config in
+            get: { model.theme.backgroundImageCrop },
+            set: { crop in
                 var next = model.theme
-                next.keyboardLayout[key] = config
+                next.backgroundImageCrop = crop
                 model.updateTheme(next)
             }
         )
+    }
+
+    private var previewHeight: CGFloat {
+        let base = CoreConfig.preferredKeyboardHeight(
+            width: 390,
+            isPadFullWidth: false,
+            scale: model.theme.keyboardHeightScale
+        )
+        return CGFloat(max(180, min(380, base - 40)))
     }
 
     private func applyPreset(_ preset: KeyboardThemePreset) {
@@ -49,8 +62,50 @@ struct ThemeSettingsView: View {
         next.keyboardLayout = model.theme.keyboardLayout
         next.keyboardHeightScale = model.theme.keyboardHeightScale
         next.backgroundImageFileName = nil
-        model.updateTheme(next)
+        next.backgroundImageCrop = .full
+        next.backgroundBrightness = 1
         model.themeBackgroundImage = nil
+        model.themeBackgroundCroppedImage = nil
+        model.updateTheme(next)
+        photoItem = nil
+    }
+
+    private func handlePreviewAction(_ action: KeyAction) {
+        switch action {
+        case .romaji(let ch):
+            let text = previewShift.isUppercase ? String(ch).uppercased() : String(ch)
+            model.sampleText += text
+            previewShift.consumeAfterCharacter()
+        case .text(let str):
+            let text = previewLayout == .qwerty && previewShift.isUppercase ? str.uppercased() : str
+            model.sampleText += text
+            previewShift.consumeAfterCharacter()
+        case .space:
+            model.sampleText += " "
+            previewShift.consumeAfterCharacter()
+        case .delete:
+            if !model.sampleText.isEmpty { model.sampleText.removeLast() }
+        case .enter:
+            model.sampleText += "\n"
+        case .shift:
+            previewShift.tap(isDoubleTap: false)
+        case .toggleLanguage:
+            togglePreviewLanguage()
+        case .switchLayout(let id):
+            previewLayout = id
+        case .backToLetters:
+            previewLayout = previewOriginLayout
+        case .emoji:
+            model.sampleText += "😊"
+        case .nextInputMode, .dismissKeyboard:
+            break
+        }
+    }
+
+    private func togglePreviewLanguage() {
+        previewLayout = previewLayout == .qwerty ? .romaji : .qwerty
+        previewOriginLayout = previewLayout
+        previewShift = .off
     }
 
     var body: some View {
@@ -86,9 +141,34 @@ struct ThemeSettingsView: View {
                 }
             }
 
-            Section("プレビュー") {
-                ThemePreviewCard(theme: model.theme, image: model.themeBackgroundImage)
-                    .frame(height: 120)
+            Section("プレビュー (実際のキーボード)") {
+                VStack(spacing: 8) {
+                    TextField("ここをタップしてプレビューで試し打ち", text: $model.sampleText)
+                        .textFieldStyle(.roundedBorder)
+                    KeyboardPreviewSurface(
+                        theme: model.theme,
+                        backgroundImage: model.themeBackgroundCroppedImage,
+                        layout: previewLayout,
+                        originLetterLayout: previewOriginLayout,
+                        enterLabel: "改行",
+                        needsGlobeKey: true,
+                        shiftMode: previewShift,
+                        onAction: handlePreviewAction,
+                        onSecondaryText: { text in
+                            model.sampleText += text
+                            previewShift.consumeAfterCharacter()
+                        },
+                        onSpaceSlide: { _ in },
+                        onSpaceVerticalSwipe: togglePreviewLanguage
+                    )
+                    .frame(height: previewHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    )
+                }
+                .padding(.vertical, 4)
             }
 
             Section("背景") {
@@ -129,29 +209,52 @@ struct ThemeSettingsView: View {
                             }
                         }
                     }
-                    if model.theme.backgroundImageFileName != nil {
-                        Button("背景画像を外す", role: .destructive) {
-                            var next = model.theme
-                            next.backgroundImageFileName = nil
-                            next.backgroundMode = .solid
-                            model.updateTheme(next)
-                            model.themeBackgroundImage = nil
-                            photoItem = nil
-                        }
-                    }
                     if let photoError {
                         Text(photoError)
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    if let image = model.themeBackgroundImage {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("表示領域 (ドラッグで移動、ピンチで拡大・縮小)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ThemeImageCropEditor(image: image, crop: cropBinding)
+                            Button("表示領域を中央に戻す") {
+                                var next = model.theme
+                                next.backgroundImageCrop = ThemeImageCrop.aspectFit(
+                                    imageWidth: Double(image.size.width),
+                                    imageHeight: Double(image.size.height)
+                                )
+                                model.updateTheme(next)
+                            }
+                            .font(.footnote)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    if model.theme.backgroundImageFileName != nil {
+                        Button("背景画像を外す", role: .destructive) {
+                            var next = model.theme
+                            next.backgroundImageFileName = nil
+                            next.backgroundImageCrop = .full
+                            next.backgroundMode = .solid
+                            model.themeBackgroundImage = nil
+                            model.themeBackgroundCroppedImage = nil
+                            model.updateTheme(next)
+                            photoItem = nil
+                        }
+                    }
                 }
                 HStack {
                     Text("背景の明るさ")
-                    Slider(value: themeBinding(\.backgroundBrightness), in: -0.6...0.6, step: 0.05)
+                    Slider(value: themeBinding(\.backgroundBrightness), in: 0...1, step: 0.05)
                     Text("\(Int((model.theme.backgroundBrightness * 100).rounded()))%")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
+                Text("0% が暗い、100% が元の明るさです。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             Section("キーの色と枠線") {
@@ -211,40 +314,9 @@ struct ThemeSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("キーの配置") {
-                ForEach(ThemeConfigurableKey.allCases) { key in
-                    let config = layoutBinding(key)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Toggle(key.displayName, isOn: config.isEnabled)
-                        if config.wrappedValue.isEnabled {
-                            HStack {
-                                Picker("行", selection: config.row) {
-                                    ForEach(0..<4, id: \.self) { row in
-                                        Text("\(row + 1)行目").tag(row)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                Picker("寄せ", selection: config.align) {
-                                    ForEach(ThemeKeyAlign.allCases, id: \.self) { align in
-                                        Text(align.displayName).tag(align)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                            HStack {
-                                Text("並び順")
-                                Spacer()
-                                Stepper("\(config.wrappedValue.order + 1)", value: config.order, in: 0...7)
-                                    .labelsHidden()
-                                Text("\(config.wrappedValue.order + 1)")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .frame(minWidth: 18, alignment: .trailing)
-                            }
-                        }
-                    }
-                }
-                Text("「行」「寄せ (左/右)」「並び順」で、英数字キーの前後の位置を決めます。使わないキーはオフにできます。")
+            Section("キーの配置 (ドラッグアンドドロップ)") {
+                KeyLayoutDragEditor(model: model)
+                Text("キーを行の左右へドラッグして位置を変えられます。使わないキーは下の「非表示のキー」へドラッグしてください。ドラッグしたキーを別のキーの上に落とすと、そのキーの前に並びます。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -252,7 +324,6 @@ struct ThemeSettingsView: View {
             Section {
                 Button("テーマを初期設定に戻す", role: .destructive) {
                     model.resetTheme()
-                    model.themeBackgroundImage = nil
                     photoItem = nil
                 }
             }
@@ -261,77 +332,247 @@ struct ThemeSettingsView: View {
     }
 }
 
-private struct ThemePreviewCard: View {
-    let theme: KeyboardTheme
-    let image: UIImage?
+/// 背景画像の表示領域を選ぶビューポート。ドラッグで移動、ピンチで拡大・縮小する。
+private struct ThemeImageCropEditor: View {
+    let image: UIImage
+    @Binding var crop: ThemeImageCrop
+    @State private var dragStart: ThemeImageCrop?
+    @State private var zoomStart: ThemeImageCrop?
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack {
-                background(size: geometry.size)
-                if theme.backgroundBrightness < 0 {
-                    Color.black.opacity(min(0.85, -theme.backgroundBrightness))
-                } else if theme.backgroundBrightness > 0 {
-                    Color.white.opacity(min(0.85, theme.backgroundBrightness))
-                }
-                HStack(spacing: 6) {
-                    ForEach(["q", "w", "e", "r"], id: \.self) { label in
-                        Text(label)
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(theme.foregroundColor.swiftUIColor)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(theme.keyBorderEnabled ? theme.keyBorderColor.swiftUIColor : Color.clear, lineWidth: 0.5)
-                            )
-                    }
-                    Text("123")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(theme.foregroundColor.swiftUIColor)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(theme.specialKeyBackgroundEnabled ? theme.specialKeyBackgroundColor.swiftUIColor : Color.clear)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(theme.specialKeyBorderEnabled ? theme.specialKeyBorderColor.swiftUIColor : Color.clear, lineWidth: 0.5)
-                        )
-                }
-                .padding(10)
+            ZStack(alignment: .topLeading) {
+                Color.black
+                let scaleX = geometry.size.width / CGFloat(max(0.001, crop.width))
+                let scaleY = geometry.size.height / CGFloat(max(0.001, crop.height))
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: scaleX, height: scaleY)
+                    .offset(x: -CGFloat(crop.x) * scaleX, y: -CGFloat(crop.y) * scaleY)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if dragStart == nil { dragStart = crop }
+                        guard let start = dragStart else { return }
+                        let dx = Double(value.translation.width / max(1, geometry.size.width)) * start.width
+                        let dy = Double(value.translation.height / max(1, geometry.size.height)) * start.height
+                        crop = start.moved(dx: dx, dy: dy)
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .simultaneousGesture(
+                MagnificationGesture()
+                    .onChanged { scale in
+                        if zoomStart == nil { zoomStart = crop }
+                        guard let start = zoomStart else { return }
+                        crop = start.zoomed(
+                            by: Double(scale),
+                            imageWidth: Double(image.size.width),
+                            imageHeight: Double(image.size.height)
+                        )
+                    }
+                    .onEnded { _ in zoomStart = nil }
+            )
         }
+        .aspectRatio(ThemeImageCrop.keyboardAspectRatio, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
         )
     }
+}
 
-    @ViewBuilder
-    private func background(size: CGSize) -> some View {
-        switch theme.backgroundMode {
-        case .solid:
-            theme.backgroundColor.swiftUIColor
-        case .gradient:
-            let radians = theme.gradientAngle * .pi / 180
-            let dx = cos(radians) / 2
-            let dy = sin(radians) / 2
-            LinearGradient(
-                colors: [theme.gradientStartColor.swiftUIColor, theme.gradientEndColor.swiftUIColor],
-                startPoint: UnitPoint(x: 0.5 - dx, y: 0.5 - dy),
-                endPoint: UnitPoint(x: 0.5 + dx, y: 0.5 + dy)
-            )
-        case .image:
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
-            } else {
-                theme.gradientStartColor.swiftUIColor
+/// キー配置のドラッグアンドドロップ編集。行の左右と「非表示のキー」のあいだでキーを動かす。
+private struct KeyLayoutDragEditor: View {
+    @ObservedObject var model: SettingsViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(0..<4, id: \.self) { row in
+                HStack(alignment: .top, spacing: 5) {
+                    Text("\(row + 1)行目")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, alignment: .leading)
+                        .padding(.top, 6)
+                    KeyDropArea(model: model, row: row, align: .leading)
+                    Text(row == 3 ? "空白" : "英数字")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 34)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.secondary.opacity(0.12)))
+                    KeyDropArea(model: model, row: row, align: .trailing)
+                }
             }
+
+            Text("非表示のキー (ここへドラッグすると隠れます。ここからキーボードへドラッグすると戻ります)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HiddenKeyDropTray(model: model)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct KeyDropArea: View {
+    @ObservedObject var model: SettingsViewModel
+    let row: Int
+    let align: ThemeKeyAlign
+
+    private var keys: [ThemeConfigurableKey] {
+        let layout = model.theme.keyboardLayout
+        return ThemeConfigurableKey.allCases.filter {
+            layout[$0].isEnabled && layout[$0].clampedRow == row && layout[$0].align == align
+        }.sorted { lhs, rhs in
+            let l = layout[lhs], r = layout[rhs]
+            return l.order != r.order ? l.order < r.order
+                : (ThemeConfigurableKey.allCases.firstIndex(of: lhs) ?? 0) < (ThemeConfigurableKey.allCases.firstIndex(of: rhs) ?? 0)
+        }
+    }
+
+    var body: some View {
+        KeyChipFlowLayout(spacing: 4) {
+            ForEach(keys, id: \.self) { key in
+                KeyChip(model: model, key: key, isEnabled: true)
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
+                        model.moveLayoutKey(dragged, toRow: row, align: align, before: key)
+                        return true
+                    }
+            }
+            if keys.isEmpty {
+                Text("ここへドラッグ")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.vertical, 7)
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.06)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4]))
+        )
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
+            model.moveLayoutKey(dragged, toRow: row, align: align, before: nil)
+            return true
+        }
+    }
+}
+
+private struct HiddenKeyDropTray: View {
+    @ObservedObject var model: SettingsViewModel
+
+    private var hiddenKeys: [ThemeConfigurableKey] {
+        ThemeConfigurableKey.allCases.filter { !model.theme.keyboardLayout[$0].isEnabled }
+    }
+
+    var body: some View {
+        KeyChipFlowLayout(spacing: 4) {
+            ForEach(hiddenKeys, id: \.self) { key in
+                KeyChip(model: model, key: key, isEnabled: false)
+            }
+            if hiddenKeys.isEmpty {
+                Text("すべてのキーを表示しています")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.vertical, 7)
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.06)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4]))
+        )
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
+            model.hideLayoutKey(dragged)
+            return true
+        }
+    }
+}
+
+private struct KeyChip: View {
+    @ObservedObject var model: SettingsViewModel
+    let key: ThemeConfigurableKey
+    let isEnabled: Bool
+
+    var body: some View {
+        Text(key.displayName)
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .foregroundStyle(isEnabled ? model.theme.foregroundColor.swiftUIColor : Color.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isEnabled ? model.theme.keyBackgroundColor.swiftUIColor : Color.secondary.opacity(0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(isEnabled ? model.theme.keyBorderColor.swiftUIColor : Color.secondary.opacity(0.3), lineWidth: 0.5)
+            )
+            .draggable(key.rawValue)
+            .contextMenu {
+                if isEnabled {
+                    Button("非表示にする") { model.hideLayoutKey(key) }
+                } else {
+                    Button("表示する") { model.showLayoutKey(key) }
+                }
+            }
+    }
+}
+
+/// ドラッグアンドドロップのキーを折り返して並べる簡易レイアウト。
+private struct KeyChipFlowLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 200
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = bounds.width
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }

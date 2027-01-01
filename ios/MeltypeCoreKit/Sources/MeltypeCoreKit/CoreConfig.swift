@@ -116,7 +116,8 @@ public final class CoreConfig: @unchecked Sendable {
     public static func saveTheme(_ theme: KeyboardTheme) {
         var theme = theme
         theme.keyboardHeightScale = clampKeyboardHeightScale(theme.keyboardHeightScale)
-        theme.backgroundBrightness = min(0.6, max(-0.6, theme.backgroundBrightness))
+        theme.backgroundBrightness = min(1, max(0, theme.backgroundBrightness))
+        theme.backgroundImageCrop = theme.backgroundImageCrop.clamped()
         theme.popupSize = min(1.6, max(0.6, theme.popupSize))
         theme.gradientAngle = min(360, max(0, theme.gradientAngle))
         if let data = try? JSONEncoder().encode(theme) {

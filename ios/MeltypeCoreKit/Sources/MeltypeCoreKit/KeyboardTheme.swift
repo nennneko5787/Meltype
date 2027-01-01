@@ -186,6 +186,75 @@ public struct ThemeKeyboardLayout: Codable, Equatable, Sendable {
     }
 }
 
+/// 背景画像の表示領域 (元の画像に対する 0〜1 の正規化した矩形)。トリムした箇所をキーボードの背景に敷く。
+public struct ThemeImageCrop: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    /// プレビューとキーボードの背景の縦横比 (幅 / 高さ)。
+    public static let keyboardAspectRatio: Double = 1.4
+
+    public init(x: Double = 0, y: Double = 0, width: Double = 1, height: Double = 1) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public static let full = ThemeImageCrop()
+
+    public var isFull: Bool {
+        abs(x) < 0.0001 && abs(y) < 0.0001 && abs(width - 1) < 0.0001 && abs(height - 1) < 0.0001
+    }
+
+    /// 画像全体を、指定した縦横比の領域に切り抜くときの中央の矩形。
+    public static func aspectFit(imageWidth: Double, imageHeight: Double, aspectRatio: Double = ThemeImageCrop.keyboardAspectRatio) -> ThemeImageCrop {
+        guard imageWidth > 0, imageHeight > 0, aspectRatio > 0 else { return .full }
+        let imageAspect = imageWidth / imageHeight
+        let w: Double
+        let h: Double
+        if imageAspect > aspectRatio {
+            h = 1
+            w = aspectRatio / imageAspect
+        } else {
+            w = 1
+            h = imageAspect / aspectRatio
+        }
+        return ThemeImageCrop(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h).clamped()
+    }
+
+    public func clamped() -> ThemeImageCrop {
+        let w = min(1, max(0.03, width))
+        let h = min(1, max(0.03, height))
+        let nx = min(1 - w, max(0, x))
+        let ny = min(1 - h, max(0, y))
+        return ThemeImageCrop(x: nx, y: ny, width: w, height: h)
+    }
+
+    /// 表示領域を動かす (dx, dy は画像に対する正規化した量。右へドラッグすると画像が右へ動く)。
+    public func moved(dx: Double, dy: Double) -> ThemeImageCrop {
+        var next = self
+        next.x -= dx
+        next.y -= dy
+        return next.clamped()
+    }
+
+    /// 表示領域を中心のまま拡大・縮小する (scale > 1 で拡大)。縦横比は画像とビューポートから保つ。
+    public func zoomed(by scale: Double, imageWidth: Double, imageHeight: Double, aspectRatio: Double = ThemeImageCrop.keyboardAspectRatio) -> ThemeImageCrop {
+        guard scale > 0, imageWidth > 0, imageHeight > 0, aspectRatio > 0 else { return self }
+        let imageAspect = imageWidth / imageHeight
+        let maxWidth = min(1, aspectRatio / imageAspect)
+        let minWidth = max(0.03, maxWidth / 10)
+        let newWidth = min(maxWidth, max(minWidth, width / scale))
+        let newHeight = newWidth * imageAspect / aspectRatio
+        let centerX = x + width / 2
+        let centerY = y + height / 2
+        return ThemeImageCrop(x: centerX - newWidth / 2, y: centerY - newHeight / 2, width: newWidth, height: newHeight).clamped()
+    }
+}
+
 /// キーボードの着せ替え。背景・キーの色と枠線・ポップアップ・高さ・キーの配置をまとめて持つ。
 public struct KeyboardTheme: Codable, Equatable, Sendable {
     public var backgroundMode: KeyboardThemeBackgroundMode
@@ -195,7 +264,9 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
     /// グラデーションの向き (度。0 が左から右、90 が上から下)。
     public var gradientAngle: Double
     public var backgroundImageFileName: String?
-    /// 背景の明るさ (-0.6 暗くする 〜 0.6 明るくする)。
+    /// 背景画像の表示領域 (トリムする箇所)。
+    public var backgroundImageCrop: ThemeImageCrop
+    /// 背景の明るさ (0 真っ暗 〜 1 元の明るさ、0〜100%)。
     public var backgroundBrightness: Double
     public var keyboardHeightScale: Double
 
@@ -222,7 +293,8 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         gradientEndColor = RGBAColor(hex: 0x203A43)
         gradientAngle = 135
         backgroundImageFileName = nil
-        backgroundBrightness = 0
+        backgroundImageCrop = .full
+        backgroundBrightness = 1
         keyboardHeightScale = 1
         keyBackgroundEnabled = true
         keyBackgroundColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.20)
@@ -240,7 +312,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case backgroundMode, backgroundColor, gradientStartColor, gradientEndColor, gradientAngle
-        case backgroundImageFileName, backgroundBrightness, keyboardHeightScale
+        case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale
         case keyBackgroundEnabled, keyBackgroundColor, keyBorderEnabled, keyBorderColor
         case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyBorderEnabled, specialKeyBorderColor
         case popupBackgroundColor, popupTextColor, popupSize, keyboardLayout
@@ -255,7 +327,15 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         gradientEndColor = try c.decodeIfPresent(RGBAColor.self, forKey: .gradientEndColor) ?? base.gradientEndColor
         gradientAngle = try c.decodeIfPresent(Double.self, forKey: .gradientAngle) ?? base.gradientAngle
         backgroundImageFileName = try c.decodeIfPresent(String.self, forKey: .backgroundImageFileName)
-        backgroundBrightness = try c.decodeIfPresent(Double.self, forKey: .backgroundBrightness) ?? base.backgroundBrightness
+        backgroundImageCrop = try c.decodeIfPresent(ThemeImageCrop.self, forKey: .backgroundImageCrop) ?? base.backgroundImageCrop
+        let rawBrightness = try c.decodeIfPresent(Double.self, forKey: .backgroundBrightness)
+        let isPercentBrightness = try c.decodeIfPresent(Bool.self, forKey: .brightnessPercent) ?? false
+        if isPercentBrightness {
+            backgroundBrightness = min(1, max(0, rawBrightness ?? 1))
+        } else {
+            // 前の版は -0.6〜0.6 の加算値だった (0 が元の明るさ)。0〜1 に直す。
+            backgroundBrightness = min(1, max(0, 1 + (rawBrightness ?? 0)))
+        }
         keyboardHeightScale = try c.decodeIfPresent(Double.self, forKey: .keyboardHeightScale) ?? base.keyboardHeightScale
         keyBackgroundEnabled = try c.decodeIfPresent(Bool.self, forKey: .keyBackgroundEnabled) ?? base.keyBackgroundEnabled
         keyBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyBackgroundColor) ?? base.keyBackgroundColor
@@ -271,6 +351,32 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         keyboardLayout = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .keyboardLayout) ?? base.keyboardLayout
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(backgroundMode, forKey: .backgroundMode)
+        try c.encode(backgroundColor, forKey: .backgroundColor)
+        try c.encode(gradientStartColor, forKey: .gradientStartColor)
+        try c.encode(gradientEndColor, forKey: .gradientEndColor)
+        try c.encode(gradientAngle, forKey: .gradientAngle)
+        try c.encodeIfPresent(backgroundImageFileName, forKey: .backgroundImageFileName)
+        try c.encode(backgroundImageCrop, forKey: .backgroundImageCrop)
+        try c.encode(backgroundBrightness, forKey: .backgroundBrightness)
+        try c.encode(true, forKey: .brightnessPercent)
+        try c.encode(keyboardHeightScale, forKey: .keyboardHeightScale)
+        try c.encode(keyBackgroundEnabled, forKey: .keyBackgroundEnabled)
+        try c.encode(keyBackgroundColor, forKey: .keyBackgroundColor)
+        try c.encode(keyBorderEnabled, forKey: .keyBorderEnabled)
+        try c.encode(keyBorderColor, forKey: .keyBorderColor)
+        try c.encode(specialKeyBackgroundEnabled, forKey: .specialKeyBackgroundEnabled)
+        try c.encode(specialKeyBackgroundColor, forKey: .specialKeyBackgroundColor)
+        try c.encode(specialKeyBorderEnabled, forKey: .specialKeyBorderEnabled)
+        try c.encode(specialKeyBorderColor, forKey: .specialKeyBorderColor)
+        try c.encode(popupBackgroundColor, forKey: .popupBackgroundColor)
+        try c.encode(popupTextColor, forKey: .popupTextColor)
+        try c.encode(popupSize, forKey: .popupSize)
+        try c.encode(keyboardLayout, forKey: .keyboardLayout)
+    }
+
     /// 背景の代表色 (候補バーや文字の色を決めるのに使う)。
     public var representativeBackgroundColor: RGBAColor {
         switch backgroundMode {
@@ -284,7 +390,7 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
                 alpha: (gradientStartColor.alpha + gradientEndColor.alpha) / 2
             )
         case .image:
-            let value = min(1, max(0, 0.35 + backgroundBrightness))
+            let value = min(1, max(0, 0.25 + 0.35 * backgroundBrightness))
             return RGBAColor(red: value, green: value, blue: value)
         }
     }
