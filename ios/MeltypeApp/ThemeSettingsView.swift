@@ -260,10 +260,12 @@ struct ThemeSettingsView: View {
             Section("キーの色と枠線") {
                 Toggle("キーの背景", isOn: themeBinding(\.keyBackgroundEnabled))
                 ColorPicker("キーの背景色", selection: colorBinding(\.keyBackgroundColor), supportsOpacity: true)
+                ColorPicker("キーの文字色", selection: colorBinding(\.keyTextColor), supportsOpacity: true)
                 Toggle("キーの枠線", isOn: themeBinding(\.keyBorderEnabled))
                 ColorPicker("キーの枠線の色", selection: colorBinding(\.keyBorderColor), supportsOpacity: true)
                 Toggle("英数字以外のキーの背景", isOn: themeBinding(\.specialKeyBackgroundEnabled))
                 ColorPicker("英数字以外のキーの背景色", selection: colorBinding(\.specialKeyBackgroundColor), supportsOpacity: true)
+                ColorPicker("英数字以外のキーの文字色", selection: colorBinding(\.specialKeyTextColor), supportsOpacity: true)
                 Toggle("英数字以外のキーの枠線", isOn: themeBinding(\.specialKeyBorderEnabled))
                 ColorPicker("英数字以外のキーの枠線色", selection: colorBinding(\.specialKeyBorderColor), supportsOpacity: true)
             }
@@ -315,8 +317,12 @@ struct ThemeSettingsView: View {
             }
 
             Section("キーの配置 (ドラッグアンドドロップ)") {
-                KeyLayoutDragEditor(model: model)
-                Text("キーを行の左右へドラッグして位置を変えられます。使わないキーは下の「非表示のキー」へドラッグしてください。ドラッグしたキーを別のキーの上に落とすと、そのキーの前に並びます。")
+                KeyLayoutVisualEditor(
+                    model: model,
+                    layout: previewLayout,
+                    originLetterLayout: previewOriginLayout
+                )
+                Text("光っているキーをドラッグして動かせます。別の光っているキーの上に落とすとそのキーの前へ、キーボードの左右の余白に落とすとその行の左/右の端へ移動します。使わないキーは下の「非表示のキー」へドラッグしてください。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -388,29 +394,105 @@ private struct ThemeImageCropEditor: View {
 }
 
 /// キー配置のドラッグアンドドロップ編集。行の左右と「非表示のキー」のあいだでキーを動かす。
-private struct KeyLayoutDragEditor: View {
+/// プレビューと同じ実際のキーボードの上で、動かせるキーを光らせてドラッグアンドドロップするエディタ。
+private struct KeyLayoutVisualEditor: View {
     @ObservedObject var model: SettingsViewModel
+    let layout: LayoutId
+    let originLetterLayout: LayoutId
+
+    private var editorHeight: CGFloat {
+        let base = CoreConfig.preferredKeyboardHeight(
+            width: 390,
+            isPadFullWidth: false,
+            scale: model.theme.keyboardHeightScale
+        )
+        return CGFloat(max(180, min(380, base - 40)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(0..<4, id: \.self) { row in
-                HStack(alignment: .top, spacing: 5) {
-                    Text("\(row + 1)行目")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, alignment: .leading)
-                        .padding(.top, 6)
-                    KeyDropArea(model: model, row: row, align: .leading)
-                    Text(row == 3 ? "空白" : "英数字")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 34)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.secondary.opacity(0.12)))
-                    KeyDropArea(model: model, row: row, align: .trailing)
+            GeometryReader { geometry in
+                let gridBounds = CGRect(
+                    x: 4,
+                    y: 4,
+                    width: max(0, geometry.size.width - 8),
+                    height: max(0, geometry.size.height - 10)
+                )
+                let spec = KeyLayouts.layout(
+                    for: layout,
+                    needsGlobeKey: true,
+                    originLetterLayout: originLetterLayout,
+                    enterLabel: "改行",
+                    includeDismissKey: false,
+                    layoutConfig: model.theme.keyboardLayout
+                )
+                let frames = KeyboardLayoutGeometry.keyFrames(for: spec, in: gridBounds)
+
+                ZStack(alignment: .topLeading) {
+                    KeyboardPreviewSurface(
+                        theme: model.theme,
+                        backgroundImage: model.themeBackgroundCroppedImage,
+                        layout: layout,
+                        originLetterLayout: originLetterLayout,
+                        enterLabel: "改行",
+                        needsGlobeKey: true,
+                        shiftMode: .off
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+
+                    ForEach(frames) { item in
+                        if let key = ThemeConfigurableKey(keySpec: item.key) {
+                            let config = model.theme.keyboardLayout[key]
+                            RoundedRectangle(
+                                cornerRadius: item.key.isAlphanumeric ? 8 : (spec.isPadStyle ? 11 : 8),
+                                style: .continuous
+                            )
+                            .fill(Color.accentColor.opacity(0.16))
+                            .overlay(
+                                RoundedRectangle(
+                                    cornerRadius: item.key.isAlphanumeric ? 8 : (spec.isPadStyle ? 11 : 8),
+                                    style: .continuous
+                                )
+                                .stroke(Color.accentColor, lineWidth: 2)
+                            )
+                            .shadow(color: Color.accentColor.opacity(0.75), radius: 4)
+                            .frame(width: item.frame.width, height: item.frame.height)
+                            .position(x: item.frame.midX, y: item.frame.midY)
+                            .contentShape(Rectangle())
+                            .draggable(key.rawValue)
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let raw = items.first,
+                                      let dragged = ThemeConfigurableKey(rawValue: raw),
+                                      dragged != key else { return true }
+                                model.moveLayoutKey(
+                                    dragged,
+                                    toRow: config.clampedRow,
+                                    align: config.align,
+                                    before: key
+                                )
+                                return true
+                            }
+                            .accessibilityLabel(key.displayName)
+                        }
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .contentShape(Rectangle())
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                )
+                .dropDestination(for: String.self) { items, location in
+                    guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
+                    let relativeY = (location.y - gridBounds.minY) / max(1, gridBounds.height)
+                    let row = min(3, max(0, Int(relativeY * 4)))
+                    let align: ThemeKeyAlign = location.x < geometry.size.width / 2 ? .leading : .trailing
+                    model.moveLayoutKey(dragged, toRow: row, align: align, before: nil)
+                    return true
                 }
             }
+            .frame(height: editorHeight)
 
             Text("非表示のキー (ここへドラッグすると隠れます。ここからキーボードへドラッグすると戻ります)")
                 .font(.caption2)
@@ -418,55 +500,6 @@ private struct KeyLayoutDragEditor: View {
             HiddenKeyDropTray(model: model)
         }
         .padding(.vertical, 4)
-    }
-}
-
-private struct KeyDropArea: View {
-    @ObservedObject var model: SettingsViewModel
-    let row: Int
-    let align: ThemeKeyAlign
-
-    private var keys: [ThemeConfigurableKey] {
-        let layout = model.theme.keyboardLayout
-        return ThemeConfigurableKey.allCases.filter {
-            layout[$0].isEnabled && layout[$0].clampedRow == row && layout[$0].align == align
-        }.sorted { lhs, rhs in
-            let l = layout[lhs], r = layout[rhs]
-            return l.order != r.order ? l.order < r.order
-                : (ThemeConfigurableKey.allCases.firstIndex(of: lhs) ?? 0) < (ThemeConfigurableKey.allCases.firstIndex(of: rhs) ?? 0)
-        }
-    }
-
-    var body: some View {
-        KeyChipFlowLayout(spacing: 4) {
-            ForEach(keys, id: \.self) { key in
-                KeyChip(model: model, key: key, isEnabled: true)
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
-                        model.moveLayoutKey(dragged, toRow: row, align: align, before: key)
-                        return true
-                    }
-            }
-            if keys.isEmpty {
-                Text("ここへドラッグ")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .padding(.vertical, 7)
-            }
-        }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.06)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4]))
-        )
-        .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let dragged = ThemeConfigurableKey(rawValue: raw) else { return false }
-            model.moveLayoutKey(dragged, toRow: row, align: align, before: nil)
-            return true
-        }
     }
 }
 

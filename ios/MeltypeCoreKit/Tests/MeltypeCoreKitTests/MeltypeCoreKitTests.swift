@@ -190,6 +190,8 @@ struct MeltypeCoreKitTests {
         theme.backgroundImageCrop = ThemeImageCrop.aspectFit(imageWidth: 4000, imageHeight: 3000)
         theme.keyboardHeightScale = 1.2
         theme.keyBackgroundEnabled = false
+        theme.keyTextColor = RGBAColor(hex: 0x123456)
+        theme.specialKeyTextColor = RGBAColor(hex: 0xABCDEF)
         theme.specialKeyBorderColor = RGBAColor(hex: 0xFF0000, alpha: 0.5)
         theme.popupSize = 1.3
         theme.keyboardLayout.emoji.row = 1
@@ -204,11 +206,16 @@ struct MeltypeCoreKitTests {
         let zoomed = decoded.backgroundImageCrop.zoomed(by: 2, imageWidth: 4000, imageHeight: 3000)
         #expect(zoomed.width < decoded.backgroundImageCrop.width)
         #expect(abs((zoomed.width * 4000) / (zoomed.height * 3000) - ThemeImageCrop.keyboardAspectRatio) < 0.001)
+        #expect(decoded.keyTextColor == RGBAColor(hex: 0x123456))
+        #expect(decoded.specialKeyTextColor == RGBAColor(hex: 0xABCDEF))
         #expect(decoded.keyboardLayout.emoji.row == 1)
         #expect(!decoded.keyboardLayout.comma.isEnabled)
 
         #expect(RGBAColor(hex: 0x000000).contrastingTextColor.luminance > 0.9)
         #expect(RGBAColor(hex: 0xFFFFFF).contrastingTextColor.luminance < 0.1)
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "lang", action: .toggleLanguage, label: "abc")) == .language)
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "emoji", action: .emoji, label: "😊")) == .emoji)
+        #expect(ThemeConfigurableKey(keySpec: KeySpec(id: "q", action: .romaji("q"), label: "q")) == nil)
         #expect(KeySpec(id: "q", action: .romaji("q"), label: "q").isAlphanumeric)
         #expect(KeySpec(id: "1", action: .text("1"), label: "1").isAlphanumeric)
         #expect(!KeySpec(id: "space", action: .space, label: "空白").isAlphanumeric)

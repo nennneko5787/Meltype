@@ -390,15 +390,8 @@ private final class KeyCapUIView: UIView {
         isSpecial ? theme.specialKeyBackgroundEnabled : theme.keyBackgroundEnabled
     }
 
-    /// 背景の上に重ねたキーの色。文字色のコントラストを決めるのに使う。
-    private var compositedKeyColor: RGBAColor {
-        keyBackgroundEnabled
-            ? keyBackgroundColor.blended(over: theme.representativeBackgroundColor)
-            : theme.representativeBackgroundColor
-    }
-
     private var foregroundTextColor: UIColor {
-        compositedKeyColor.contrastingTextColor.uiColor
+        (isSpecial ? theme.specialKeyTextColor : theme.keyTextColor).uiColor
     }
 
     private var secondaryTextColor: UIColor {
@@ -1095,6 +1088,44 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
     }
 }
 
+
+/// キーボードのキーの枠 (配置編集の光るキーとドラッグ先に使う)。
+public struct KeyboardKeyFrame: Identifiable {
+    public let key: KeySpec
+    public let frame: CGRect
+    public var id: String { key.id }
+}
+
+/// FastKeyGridUIView と同じ割り振りで、キーの枠を計算する。
+public enum KeyboardLayoutGeometry {
+    public static func keyFrames(for spec: KeyboardLayoutSpec, in gridBounds: CGRect) -> [KeyboardKeyFrame] {
+        let rowSpacing: CGFloat = spec.isPadStyle ? 10 : 9
+        let keySpacing: CGFloat = spec.isPadStyle ? 8 : 6
+        let rowCount = spec.rowSpecs.count
+        guard rowCount > 0 else { return [] }
+        let totalRowSpacing = rowSpacing * CGFloat(max(0, rowCount - 1))
+        let rowHeight = max(0, (gridBounds.height - totalRowSpacing) / CGFloat(rowCount))
+        var result: [KeyboardKeyFrame] = []
+        result.reserveCapacity(spec.rowSpecs.reduce(0) { $0 + $1.keys.count })
+        for (rowIdx, row) in spec.rowSpecs.enumerated() {
+            guard !row.keys.isEmpty else { continue }
+            let y = gridBounds.minY + CGFloat(rowIdx) * (rowHeight + rowSpacing)
+            let weights = row.keys.map(\.widthWeight)
+            let keysWeight = weights.reduce(0.0, +)
+            let totalWeight = keysWeight + row.leadingIndentWeight + row.trailingIndentWeight
+            let usableWidth = max(0, gridBounds.width - keySpacing * CGFloat(max(0, row.keys.count - 1)))
+            let indentWidth = totalWeight > 0 ? usableWidth * CGFloat(row.leadingIndentWeight / totalWeight) : 0
+            var x = gridBounds.minX + indentWidth
+            for (index, key) in row.keys.enumerated() {
+                let weight = weights[index]
+                let w = totalWeight > 0 ? usableWidth * CGFloat(weight / totalWeight) : 0
+                result.append(KeyboardKeyFrame(key: key, frame: CGRect(x: x, y: y, width: w, height: rowHeight)))
+                x += w + keySpacing
+            }
+        }
+        return result
+    }
+}
 
 /// 記号キャッシュなど、iOS のキーボード画面が持つキャッシュを解放する (メモリ警告時)。
 public enum MeltypeKeyboardSurface {

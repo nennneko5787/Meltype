@@ -92,6 +92,21 @@ public enum ThemeConfigurableKey: String, Codable, CaseIterable, Sendable, Ident
         case .emoji: "絵文字"
         }
     }
+
+    /// 配置されたキー (KeySpec) がどの設定できるキーかを返す。英数字やスペースなどは nil。
+    public init?(keySpec: KeySpec) {
+        switch keySpec.id {
+        case "lang": self = .language
+        case "sym", "back": self = .symbols
+        case "globe": self = .globe
+        case "comma": self = .comma
+        case "period": self = .period
+        case "enter": self = .enter
+        case "del": self = .delete
+        case "emoji": self = .emoji
+        default: return nil
+        }
+    }
 }
 
 /// キーをその行の左寄せ (英数字の前) に置くか、右寄せ (英数字の後) に置くか。
@@ -272,11 +287,13 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
 
     public var keyBackgroundEnabled: Bool
     public var keyBackgroundColor: RGBAColor
+    public var keyTextColor: RGBAColor
     public var keyBorderEnabled: Bool
     public var keyBorderColor: RGBAColor
 
     public var specialKeyBackgroundEnabled: Bool
     public var specialKeyBackgroundColor: RGBAColor
+    public var specialKeyTextColor: RGBAColor
     public var specialKeyBorderEnabled: Bool
     public var specialKeyBorderColor: RGBAColor
 
@@ -298,10 +315,12 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         keyboardHeightScale = 1
         keyBackgroundEnabled = true
         keyBackgroundColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.20)
+        keyTextColor = RGBAColor(hex: 0xFFFFFF)
         keyBorderEnabled = true
         keyBorderColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.16)
         specialKeyBackgroundEnabled = true
         specialKeyBackgroundColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.14)
+        specialKeyTextColor = RGBAColor(hex: 0xFFFFFF)
         specialKeyBorderEnabled = true
         specialKeyBorderColor = RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.16)
         popupBackgroundColor = RGBAColor(hex: 0x2C2C2E)
@@ -313,8 +332,8 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case backgroundMode, backgroundColor, gradientStartColor, gradientEndColor, gradientAngle
         case backgroundImageFileName, backgroundImageCrop, backgroundBrightness, brightnessPercent, keyboardHeightScale
-        case keyBackgroundEnabled, keyBackgroundColor, keyBorderEnabled, keyBorderColor
-        case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyBorderEnabled, specialKeyBorderColor
+        case keyBackgroundEnabled, keyBackgroundColor, keyTextColor, keyBorderEnabled, keyBorderColor
+        case specialKeyBackgroundEnabled, specialKeyBackgroundColor, specialKeyTextColor, specialKeyBorderEnabled, specialKeyBorderColor
         case popupBackgroundColor, popupTextColor, popupSize, keyboardLayout
     }
 
@@ -339,16 +358,34 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         keyboardHeightScale = try c.decodeIfPresent(Double.self, forKey: .keyboardHeightScale) ?? base.keyboardHeightScale
         keyBackgroundEnabled = try c.decodeIfPresent(Bool.self, forKey: .keyBackgroundEnabled) ?? base.keyBackgroundEnabled
         keyBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyBackgroundColor) ?? base.keyBackgroundColor
+        let storedKeyTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyTextColor)
+        keyTextColor = storedKeyTextColor ?? base.keyTextColor
         keyBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .keyBorderEnabled) ?? base.keyBorderEnabled
         keyBorderColor = try c.decodeIfPresent(RGBAColor.self, forKey: .keyBorderColor) ?? base.keyBorderColor
         specialKeyBackgroundEnabled = try c.decodeIfPresent(Bool.self, forKey: .specialKeyBackgroundEnabled) ?? base.specialKeyBackgroundEnabled
         specialKeyBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .specialKeyBackgroundColor) ?? base.specialKeyBackgroundColor
+        let storedSpecialKeyTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .specialKeyTextColor)
+        specialKeyTextColor = storedSpecialKeyTextColor ?? base.specialKeyTextColor
         specialKeyBorderEnabled = try c.decodeIfPresent(Bool.self, forKey: .specialKeyBorderEnabled) ?? base.specialKeyBorderEnabled
         specialKeyBorderColor = try c.decodeIfPresent(RGBAColor.self, forKey: .specialKeyBorderColor) ?? base.specialKeyBorderColor
         popupBackgroundColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupBackgroundColor) ?? base.popupBackgroundColor
         popupTextColor = try c.decodeIfPresent(RGBAColor.self, forKey: .popupTextColor) ?? base.popupTextColor
         popupSize = try c.decodeIfPresent(Double.self, forKey: .popupSize) ?? base.popupSize
         keyboardLayout = try c.decodeIfPresent(ThemeKeyboardLayout.self, forKey: .keyboardLayout) ?? base.keyboardLayout
+
+        // 文字色の設定が無かった版は、今までの自動の文字色 (背景とのコントラスト) を引き継ぐ。
+        if storedKeyTextColor == nil {
+            let background = keyBackgroundEnabled
+                ? keyBackgroundColor.blended(over: representativeBackgroundColor)
+                : representativeBackgroundColor
+            keyTextColor = background.contrastingTextColor
+        }
+        if storedSpecialKeyTextColor == nil {
+            let background = specialKeyBackgroundEnabled
+                ? specialKeyBackgroundColor.blended(over: representativeBackgroundColor)
+                : representativeBackgroundColor
+            specialKeyTextColor = background.contrastingTextColor
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -365,10 +402,12 @@ public struct KeyboardTheme: Codable, Equatable, Sendable {
         try c.encode(keyboardHeightScale, forKey: .keyboardHeightScale)
         try c.encode(keyBackgroundEnabled, forKey: .keyBackgroundEnabled)
         try c.encode(keyBackgroundColor, forKey: .keyBackgroundColor)
+        try c.encode(keyTextColor, forKey: .keyTextColor)
         try c.encode(keyBorderEnabled, forKey: .keyBorderEnabled)
         try c.encode(keyBorderColor, forKey: .keyBorderColor)
         try c.encode(specialKeyBackgroundEnabled, forKey: .specialKeyBackgroundEnabled)
         try c.encode(specialKeyBackgroundColor, forKey: .specialKeyBackgroundColor)
+        try c.encode(specialKeyTextColor, forKey: .specialKeyTextColor)
         try c.encode(specialKeyBorderEnabled, forKey: .specialKeyBorderEnabled)
         try c.encode(specialKeyBorderColor, forKey: .specialKeyBorderColor)
         try c.encode(popupBackgroundColor, forKey: .popupBackgroundColor)
@@ -436,6 +475,12 @@ extension KeyboardTheme {
             theme.specialKeyBorderColor = specialBorder
             theme.popupBackgroundColor = popupBg
             theme.popupTextColor = popupText
+            theme.keyTextColor = (theme.keyBackgroundEnabled
+                ? theme.keyBackgroundColor.blended(over: theme.representativeBackgroundColor)
+                : theme.representativeBackgroundColor).contrastingTextColor
+            theme.specialKeyTextColor = (theme.specialKeyBackgroundEnabled
+                ? theme.specialKeyBackgroundColor.blended(over: theme.representativeBackgroundColor)
+                : theme.representativeBackgroundColor).contrastingTextColor
             return KeyboardThemePreset(id: id, name: name, theme: theme)
         }
         return [
