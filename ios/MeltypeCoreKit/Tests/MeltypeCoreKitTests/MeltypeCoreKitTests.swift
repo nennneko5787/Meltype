@@ -127,11 +127,12 @@ struct MeltypeCoreKitTests {
     func keyLayoutsCompleteness() {
         let romaji = KeyLayouts.romaji(needsGlobeKey: true)
         #expect(romaji.rows.count == 4)
-        #expect(romaji.rows[1].last?.label == "ー")
+        #expect(romaji.rows[1].contains(where: { $0.label == "ー" }))
         #expect(romaji.rows[3].contains(where: { $0.action == .nextInputMode }))
         #expect(romaji.rows[3].contains(where: { $0.label == "abc" }))
         #expect(romaji.rows[3].contains(where: { $0.label == "、" }))
         #expect(romaji.rows[3].contains(where: { $0.label == "。" }))
+        #expect(romaji.rows[3].contains(where: { $0.action == .emoji }))
 
         let qwerty = KeyLayouts.qwerty(needsGlobeKey: false)
         #expect(qwerty.rowSpecs[1].leadingIndentWeight == 0.5)
@@ -139,24 +140,72 @@ struct MeltypeCoreKitTests {
 
         let sym1 = KeyLayouts.symbols(needsGlobeKey: false, origin: .romaji)
         #expect(sym1.rows[2].contains(where: { $0.action == .switchLayout(.symbols2) }))
-        #expect(sym1.rows[3].first?.label == "あa")
+        #expect(sym1.rows[3].contains(where: { $0.action == .backToLetters && $0.label == "あa" }))
         #expect(sym1.rows[3].contains(where: { $0.action == .emoji }))
 
         let sym2 = KeyLayouts.symbols2(needsGlobeKey: false, origin: .qwerty)
         #expect(sym2.rows[2].contains(where: { $0.action == .switchLayout(.symbols) }))
-        #expect(sym2.rows[3].first?.label == "abc")
+        #expect(sym2.rows[3].contains(where: { $0.action == .backToLetters && $0.label == "abc" }))
 
         let searchRomaji = KeyLayouts.layout(for: .romaji, needsGlobeKey: false, enterLabel: ReturnKeyLabel.search.rawValue)
         #expect(searchRomaji.rows[3].last?.label == "検索")
 
         let ipadRomaji = KeyLayouts.layout(for: .romaji, needsGlobeKey: true, includeDismissKey: true)
         #expect(ipadRomaji.isPadStyle)
-        #expect(ipadRomaji.rows[0].contains(where: { $0.label == "q" && $0.secondaryLabel == "1" }))
-        #expect(ipadRomaji.rows[0].last?.action == .delete)
-        #expect(ipadRomaji.rows[1].first?.action == .toggleLanguage)
-        #expect(ipadRomaji.rows[1].last?.action == .enter)
-        #expect(ipadRomaji.rows[2].last?.label == "ー")
+        #expect(ipadRomaji.rows[0].first?.id == "tab")
+        #expect(ipadRomaji.rows[0].contains(where: { $0.label == "q" }))
+        #expect(ipadRomaji.rows[2].last?.action == .delete)
         #expect(ipadRomaji.rows[3].last?.action == .dismissKeyboard)
+    }
+
+    @Test("Theme keyboard layout moves and hides configurable keys")
+    func themeKeyboardLayoutCustomization() {
+        var layout = ThemeKeyboardLayout.default
+        layout.globe.isEnabled = false
+        layout.emoji.isEnabled = false
+        layout.language.row = 0
+        layout.language.align = .leading
+        layout.language.order = 0
+        layout.enter.row = 1
+        layout.enter.align = .trailing
+        layout.enter.order = 8
+
+        let spec = KeyLayouts.layout(for: .romaji, needsGlobeKey: true, layoutConfig: layout)
+        #expect(spec.rows[0].first?.action == .toggleLanguage)
+        #expect(spec.rows[1].last?.action == .enter)
+        #expect(!spec.rows.contains(where: { row in row.contains(where: { $0.action == .nextInputMode || $0.action == .emoji }) }))
+
+        let noGlobe = KeyLayouts.layout(for: .qwerty, needsGlobeKey: false, layoutConfig: .default)
+        #expect(!noGlobe.rows.contains(where: { row in row.contains(where: { $0.action == .nextInputMode }) }))
+    }
+
+    @Test("KeyboardTheme round-trips and color helpers classify contrast")
+    func keyboardThemeCodable() throws {
+        var theme = KeyboardTheme()
+        theme.backgroundMode = .gradient
+        theme.gradientStartColor = RGBAColor(hex: 0x112233)
+        theme.gradientEndColor = RGBAColor(hex: 0xAABBCC)
+        theme.gradientAngle = 90
+        theme.backgroundBrightness = -0.25
+        theme.keyboardHeightScale = 1.2
+        theme.keyBackgroundEnabled = false
+        theme.specialKeyBorderColor = RGBAColor(hex: 0xFF0000, alpha: 0.5)
+        theme.popupSize = 1.3
+        theme.keyboardLayout.emoji.row = 1
+        theme.keyboardLayout.comma.isEnabled = false
+
+        let data = try JSONEncoder().encode(theme)
+        let decoded = try JSONDecoder().decode(KeyboardTheme.self, from: data)
+        #expect(decoded == theme)
+        #expect(decoded.keyboardLayout.emoji.row == 1)
+        #expect(!decoded.keyboardLayout.comma.isEnabled)
+
+        #expect(RGBAColor(hex: 0x000000).contrastingTextColor.luminance > 0.9)
+        #expect(RGBAColor(hex: 0xFFFFFF).contrastingTextColor.luminance < 0.1)
+        #expect(KeySpec(id: "q", action: .romaji("q"), label: "q").isAlphanumeric)
+        #expect(KeySpec(id: "1", action: .text("1"), label: "1").isAlphanumeric)
+        #expect(!KeySpec(id: "space", action: .space, label: "空白").isAlphanumeric)
+        #expect(!KeySpec(id: "comma", action: .text("、"), label: "、").isAlphanumeric)
     }
 
     @Test("SpaceGestureTracker handles tap, long-press horizontal slide, and vertical swipe")

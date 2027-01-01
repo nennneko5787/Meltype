@@ -9,6 +9,7 @@
 
 typedef int32_t (*fn_init_t)(const uint8_t*);
 typedef void (*fn_set_conversion_ready_t)(meltype_ready_callback_t);
+typedef void (*fn_start_key_count_t)(void);
 typedef void* (*fn_ime_create_t)(void);
 typedef uint8_t* (*fn_ime_handle_t)(void*, const uint8_t*);
 typedef void (*fn_ime_destroy_t)(void*);
@@ -23,6 +24,7 @@ static struct {
     bool loaded;
     fn_init_t init;
     fn_set_conversion_ready_t set_conversion_ready;
+    fn_start_key_count_t start_key_count;
     fn_ime_create_t ime_create;
     fn_ime_handle_t ime_handle;
     fn_ime_destroy_t ime_destroy;
@@ -57,6 +59,7 @@ static bool resolve_from(void* handle, const char* source) {
     }
     g_api.init = init_fn;
     g_api.set_conversion_ready = (fn_set_conversion_ready_t)dlsym(handle, "meltype_set_conversion_ready");
+    g_api.start_key_count = (fn_start_key_count_t)dlsym(handle, "meltype_start_key_count");
     g_api.ime_create = create_fn;
     g_api.ime_handle = handle_fn;
     g_api.ime_destroy = destroy_fn;
@@ -118,6 +121,10 @@ int32_t cmeltype_init(const char* app_directory) {
 
 void cmeltype_set_conversion_ready(meltype_ready_callback_t notify) {
     if (g_api.loaded && g_api.set_conversion_ready) g_api.set_conversion_ready(notify);
+}
+
+void cmeltype_start_key_count(void) {
+    if (g_api.loaded && g_api.start_key_count) g_api.start_key_count();
 }
 
 void* cmeltype_ime_create(void) {

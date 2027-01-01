@@ -26,6 +26,8 @@ const char* cmeltype_last_error(void);
 /// meltype.dic を置いたフォルダーを渡して meltype_init を呼ぶ。変換エンジンを用意できたら 1。
 int32_t cmeltype_init(const char* app_directory);
 void cmeltype_set_conversion_ready(meltype_ready_callback_t notify);
+/// 打鍵数を数え始める (meltype_start_key_count)。
+void cmeltype_start_key_count(void);
 void* cmeltype_ime_create(void);
 uint8_t* cmeltype_ime_handle(void* handle, const uint8_t* json);
 void cmeltype_ime_destroy(void* handle);

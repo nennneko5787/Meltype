@@ -3,12 +3,42 @@
 
 import Foundation
 
+private func appGroupContainerURL(_ identifier: String) -> URL? {
+#if canImport(Darwin)
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+#else
+    nil
+#endif
+}
+
 /// Meltype.Core の config.json を安全に読み書きする (Android 版 CoreConfig と同じ設計)。
 /// Core が知らないトップレベル項目を書くと config.json.broken に退避されて既定値へ戻るため、
 /// Core が定義している項目 (LiveConversion / SpaceWidth) のみを書き換える。
 public final class CoreConfig: @unchecked Sendable {
-    public static let appGroupIdentifier = "group.app.meltype.keyboard"
+    /// App Group の ID。Xcode で署名したときは group.app.meltype.keyboard、
+    /// xtool が無料の Apple ID 向けにバンドル ID へ XTL-<チームの UUID> を付けるときは、
+    /// App Groups の ID にも同じ接頭辞が付く。実際にコンテナを取れるほうを選ぶ。
+    public static let appGroupIdentifier: String = {
+        let base = "group.app.meltype.keyboard"
+        if appGroupContainerURL(base) != nil {
+            return base
+        }
+        let prefixed: String? = if let bundleID = Bundle.main.bundleIdentifier,
+           let first = bundleID.split(separator: ".").first,
+           first.hasPrefix("XTL-") {
+            "group.\(first).app.meltype.keyboard"
+        } else {
+            nil
+        }
+        if let prefixed,
+           appGroupContainerURL(prefixed) != nil {
+            return prefixed
+        }
+        return prefixed ?? base
+    }()
     public static let schemaFileName = "config.schema.json"
+    public static let themeDefaultsKey = "ios.keyboardTheme.v1"
+    public static let themeBackgroundImageFileName = "theme-background.img"
 
     public static let liveConversionKey = "LiveConversion"
     public static let spaceWidthKey = "SpaceWidth"
@@ -36,7 +66,7 @@ public final class CoreConfig: @unchecked Sendable {
     /// フルアクセス状態に応じて App Groups またはアプリの Application Support 内の Meltype データフォルダを返す。
     public static func resolveDataDirectory(hasFullAccess: Bool = true) -> URL {
         if hasFullAccess,
-           let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
+           let groupURL = appGroupContainerURL(appGroupIdentifier) {
             return groupURL.appendingPathComponent("Meltype", isDirectory: true)
         }
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -68,15 +98,59 @@ public final class CoreConfig: @unchecked Sendable {
         return min(maxKeyboardHeightScale, max(minKeyboardHeightScale, scale))
     }
 
-    public static var keyboardHeightScale: Double {
-        get {
-            guard sharedDefaults.object(forKey: keyboardHeightScaleDefaultsKey) != nil else {
-                return defaultKeyboardHeightScale
-            }
-            return clampKeyboardHeightScale(sharedDefaults.double(forKey: keyboardHeightScaleDefaultsKey))
+    /// テーマ (背景・色・キーの配置・キーボードの高さ) を読む。
+    /// 前の版の高さの設定だけがあるときは、その値をテーマの高さに引き継ぐ。
+    public static func loadTheme() -> KeyboardTheme {
+        _ = sharedDefaults.synchronize()
+        if let data = sharedDefaults.data(forKey: themeDefaultsKey),
+           let theme = try? JSONDecoder().decode(KeyboardTheme.self, from: data) {
+            return theme
         }
+        var theme = KeyboardTheme()
+        if sharedDefaults.object(forKey: keyboardHeightScaleDefaultsKey) != nil {
+            theme.keyboardHeightScale = clampKeyboardHeightScale(sharedDefaults.double(forKey: keyboardHeightScaleDefaultsKey))
+        }
+        return theme
+    }
+
+    public static func saveTheme(_ theme: KeyboardTheme) {
+        var theme = theme
+        theme.keyboardHeightScale = clampKeyboardHeightScale(theme.keyboardHeightScale)
+        theme.backgroundBrightness = min(0.6, max(-0.6, theme.backgroundBrightness))
+        theme.popupSize = min(1.6, max(0.6, theme.popupSize))
+        theme.gradientAngle = min(360, max(0, theme.gradientAngle))
+        if let data = try? JSONEncoder().encode(theme) {
+            sharedDefaults.set(data, forKey: themeDefaultsKey)
+        }
+        sharedDefaults.set(theme.keyboardHeightScale, forKey: keyboardHeightScaleDefaultsKey)
+        _ = sharedDefaults.synchronize()
+    }
+
+    public static var keyboardHeightScale: Double {
+        get { clampKeyboardHeightScale(loadTheme().keyboardHeightScale) }
         set {
-            sharedDefaults.set(clampKeyboardHeightScale(newValue), forKey: keyboardHeightScaleDefaultsKey)
+            var theme = loadTheme()
+            theme.keyboardHeightScale = clampKeyboardHeightScale(newValue)
+            saveTheme(theme)
+        }
+    }
+
+    /// 背景画像の保存先。fileName は theme.backgroundImageFileName。
+    public static func themeBackgroundImageURL(fileName: String, hasFullAccess: Bool) -> URL {
+        resolveDataDirectory(hasFullAccess: hasFullAccess).appendingPathComponent(fileName)
+    }
+
+    /// 背景画像をデータフォルダーに保存する。保存したファイル名を返す (失敗なら nil)。
+    @discardableResult
+    public static func writeThemeBackgroundImage(_ data: Data, hasFullAccess: Bool = true) -> String? {
+        let directory = resolveDataDirectory(hasFullAccess: hasFullAccess)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent(themeBackgroundImageFileName)
+            try data.write(to: url, options: .atomic)
+            return themeBackgroundImageFileName
+        } catch {
+            return nil
         }
     }
 
@@ -110,6 +184,15 @@ public final class CoreConfig: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return readDictionary()?[key] as? String
+    }
+
+    public func dictionary(forKey key: String) -> [String: String]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let raw = readDictionary()?[key] as? [String: Any] else { return nil }
+        return raw.reduce(into: [String: String]()) { result, pair in
+            if let value = pair.value as? String { result[pair.key] = value }
+        }
     }
 
     @discardableResult

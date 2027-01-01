@@ -2,8 +2,12 @@
 // Copyright (C) 2026 Meltype Contributors
 
 import CMeltypeBridge
-import Darwin
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 /// Core の変換スレッドから呼ばれる通知をメインスレッドへ渡すための登録口。
 private final class ConversionReadyHub: @unchecked Sendable {
@@ -73,6 +77,7 @@ private final class ProcessRuntimeState: @unchecked Sendable {
             return false
         }
         cmeltype_set_conversion_ready(cConversionReadyCallback)
+        cmeltype_start_key_count()
         runtimeInitialized = true
         return true
     }

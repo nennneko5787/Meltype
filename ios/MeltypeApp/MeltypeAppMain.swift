@@ -38,10 +38,33 @@ struct UserDictDocument: FileDocument {
 
 @MainActor
 final class SettingsViewModel: ObservableObject {
+    @Published var theme = KeyboardTheme()
+    @Published var themeBackgroundImage: UIImage?
+
     @Published var liveConversion: Bool
-    @Published var fullWidthSpace: Bool
     @Published var hapticsEnabled: Bool
-    @Published var keyboardHeightScale: Double
+    @Published var autoDetection: Bool
+    @Published var predictiveCandidates: Bool
+    @Published var englishNamePredictions: Bool
+    @Published var keigoMode: Bool
+    @Published var expandEnglishAbbreviations: Bool
+    @Published var calculatorCandidates: Bool
+    @Published var punctuation: String
+    @Published var spaceWidth: String
+    @Published var spaceAroundEnglish: Bool
+    @Published var spaceAroundNumbers: Bool
+    @Published var cursorIntoBrackets: Bool
+    @Published var zSymbols: Bool
+    @Published var fullWidthParentheses: Bool
+    @Published var squareBrackets: String
+    @Published var slashStyle: String
+    @Published var doubleQuoteStyle: String
+    @Published var singleQuoteStyle: String
+    @Published var keyCountMode: String
+    @Published var fileLog: Bool
+    @Published var logTypedText: Bool
+    @Published var keyCountTotal: Int64?
+
     @Published var sampleText: String = ""
     @Published var words: [UserWordEntry] = []
     @Published var errorMessage: String?
@@ -56,21 +79,52 @@ final class SettingsViewModel: ObservableObject {
         self.dataDir = dir
         self.config = CoreConfig(directoryURL: dir)
         self.dictionaryClient = UserDictionaryClient(dataDirectoryURL: dir)
-        self.liveConversion = config.liveConversion
-        self.fullWidthSpace = config.fullWidthSpace
+
+        let loadedTheme = CoreConfig.loadTheme()
+        self.theme = loadedTheme
+        if let fileName = loadedTheme.backgroundImageFileName, !fileName.isEmpty {
+            let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: true)
+            self.themeBackgroundImage = UIImage(contentsOfFile: url.path)
+        } else {
+            self.themeBackgroundImage = nil
+        }
+
+        self.liveConversion = config.boolean(forKey: "LiveConversion") ?? true
         self.hapticsEnabled = CoreConfig.hapticsEnabled
-        self.keyboardHeightScale = CoreConfig.keyboardHeightScale
+        self.autoDetection = config.boolean(forKey: "AutoDetection") ?? true
+        self.predictiveCandidates = config.boolean(forKey: "PredictiveCandidates") ?? true
+        self.englishNamePredictions = config.boolean(forKey: "EnglishNamePredictions") ?? false
+        self.keigoMode = config.boolean(forKey: "KeigoMode") ?? false
+        self.expandEnglishAbbreviations = config.boolean(forKey: "ExpandEnglishAbbreviations") ?? false
+        self.calculatorCandidates = config.boolean(forKey: "CalculatorCandidates") ?? false
+        self.punctuation = config.string(forKey: "Punctuation") ?? "Japanese"
+        self.spaceWidth = config.string(forKey: "SpaceWidth") ?? "Standard"
+        self.spaceAroundEnglish = config.boolean(forKey: "SpaceAroundEnglish") ?? false
+        self.spaceAroundNumbers = config.boolean(forKey: "SpaceAroundNumbers") ?? false
+        self.cursorIntoBrackets = config.boolean(forKey: "CursorIntoBrackets") ?? false
+        self.zSymbols = config.boolean(forKey: "ZSymbols") ?? true
+        let symbols = config.dictionary(forKey: "Symbols") ?? [:]
+        self.fullWidthParentheses = symbols["()"] == "（）"
+        self.squareBrackets = symbols["[]"] ?? "[]"
+        self.slashStyle = symbols["/"] ?? "/"
+        self.doubleQuoteStyle = symbols["\"\""] ?? "\"\""
+        self.singleQuoteStyle = symbols["''"] ?? "''"
+        let storedKeyCount = config.string(forKey: "KeyCount") ?? "Off"
+        self.keyCountMode = storedKeyCount == "Off" ? "Off" : "Count"
+        self.fileLog = config.boolean(forKey: "FileLog") ?? false
+        self.logTypedText = config.boolean(forKey: "LogTypedText") ?? false
+        self.keyCountTotal = Self.readKeyCountTotal(directory: dir)
+
         reloadDictionary()
+    }
+
+    func setConfig(_ value: Any, key: String) {
+        _ = config.set(value, forKey: key)
     }
 
     func updateLiveConversion(_ enabled: Bool) {
         liveConversion = enabled
-        config.liveConversion = enabled
-    }
-
-    func updateFullWidthSpace(_ enabled: Bool) {
-        fullWidthSpace = enabled
-        config.fullWidthSpace = enabled
+        setConfig(enabled, key: "LiveConversion")
     }
 
     func updateHaptics(_ enabled: Bool) {
@@ -78,10 +132,54 @@ final class SettingsViewModel: ObservableObject {
         CoreConfig.hapticsEnabled = enabled
     }
 
-    func updateKeyboardHeightScale(_ scale: Double) {
-        let clamped = CoreConfig.clampKeyboardHeightScale((scale * 20).rounded() / 20)
-        keyboardHeightScale = clamped
-        CoreConfig.keyboardHeightScale = clamped
+    func setSymbol(_ typed: String, form: String?) {
+        var symbols = config.dictionary(forKey: "Symbols") ?? [:]
+        if let form {
+            symbols[typed] = form
+        } else {
+            symbols.removeValue(forKey: typed)
+        }
+        setConfig(symbols, key: "Symbols")
+    }
+
+    func updateTheme(_ next: KeyboardTheme) {
+        theme = next
+        CoreConfig.saveTheme(next)
+    }
+
+    @discardableResult
+    func setThemeBackgroundImage(_ data: Data) -> Bool {
+        guard let fileName = CoreConfig.writeThemeBackgroundImage(data, hasFullAccess: true) else {
+            errorMessage = "背景画像を保存できませんでした。"
+            return false
+        }
+        var next = theme
+        next.backgroundMode = .image
+        next.backgroundImageFileName = fileName
+        updateTheme(next)
+        themeBackgroundImage = UIImage(data: data)
+        return true
+    }
+
+    func resetTheme() {
+        let next = KeyboardTheme()
+        updateTheme(next)
+        themeBackgroundImage = nil
+    }
+
+    func reloadKeyCount() {
+        keyCountTotal = Self.readKeyCountTotal(directory: dataDir)
+    }
+
+    private static func readKeyCountTotal(directory: URL) -> Int64? {
+        let url = directory.appendingPathComponent("keycount.json")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let number = object["Total"] as? NSNumber { return number.int64Value }
+        if let number = object["total"] as? NSNumber { return number.int64Value }
+        return nil
     }
 
     func previewHiragana(_ input: String) -> String {
@@ -166,19 +264,27 @@ final class SettingsViewModel: ObservableObject {
 }
 
 struct MainSettingsView: View {
-    private struct HeightPreset: Identifiable {
-        let id: String
-        let scale: Double
+    @StateObject private var model = SettingsViewModel()
+
+    private func boolBinding(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, Bool>, key: String) -> Binding<Bool> {
+        Binding(
+            get: { model[keyPath: keyPath] },
+            set: { value in
+                model[keyPath: keyPath] = value
+                model.setConfig(value, key: key)
+            }
+        )
     }
 
-    private static let heightPresets: [HeightPreset] = [
-        HeightPreset(id: "小", scale: 0.85),
-        HeightPreset(id: "標準", scale: 1.0),
-        HeightPreset(id: "大", scale: 1.15),
-        HeightPreset(id: "特大", scale: 1.30),
-    ]
-
-    @StateObject private var model = SettingsViewModel()
+    private func stringBinding(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, String>, key: String) -> Binding<String> {
+        Binding(
+            get: { model[keyPath: keyPath] },
+            set: { value in
+                model[keyPath: keyPath] = value
+                model.setConfig(value, key: key)
+            }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -204,57 +310,133 @@ struct MainSettingsView: View {
                     TextField("ここをタップして Meltype に切り替え", text: $model.sampleText)
                 }
 
-                Section("入力と変換") {
+                Section("テーマ") {
+                    NavigationLink {
+                        ThemeSettingsView(model: model)
+                    } label: {
+                        Label("テーマ・背景・キー配置", systemImage: "paintpalette")
+                    }
+                    Text("背景 (単色・グラデーション・画像)、キーの色と枠線、ポップアップ、キーボードの高さ、キーの配置を変えられます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("変換") {
                     Toggle("ライブ変換", isOn: Binding(
                         get: { model.liveConversion },
                         set: { model.updateLiveConversion($0) }
                     ))
-                    Toggle("全角スペースを入力", isOn: Binding(
-                        get: { model.fullWidthSpace },
-                        set: { model.updateFullWidthSpace($0) }
-                    ))
+                    Toggle("予測変換の候補", isOn: boolBinding(\.predictiveCandidates, key: "PredictiveCandidates"))
+                    Toggle("予測変換に英字の社名・サービス名", isOn: boolBinding(\.englishNamePredictions, key: "EnglishNamePredictions"))
                     Toggle("キー操作の触覚フィードバック", isOn: Binding(
                         get: { model.hapticsEnabled },
                         set: { model.updateHaptics($0) }
                     ))
                 }
 
-                Section("キーボードの高さ") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("サイズ倍率")
-                            Spacer()
-                            Text("\(Int((model.keyboardHeightScale * 100).rounded()))%")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                Section("英語 / 日本語の判定") {
+                    Toggle("自動で判定する", isOn: boolBinding(\.autoDetection, key: "AutoDetection"))
+                }
+
+                Section("便利変換") {
+                    Toggle("リアルタイム敬語変換", isOn: boolBinding(\.keigoMode, key: "KeigoMode"))
+                    Toggle("英語の短縮語を自動でひらく", isOn: boolBinding(\.expandEnglishAbbreviations, key: "ExpandEnglishAbbreviations"))
+                    Toggle("計算式", isOn: boolBinding(\.calculatorCandidates, key: "CalculatorCandidates"))
+                }
+
+                Section("記号・スペース") {
+                    Picker("句読点", selection: stringBinding(\.punctuation, key: "Punctuation")) {
+                        Text("、。").tag("Japanese")
+                        Text("，．").tag("FullWidthCommaPeriod")
+                        Text("，。").tag("FullWidthCommaKuten")
+                        Text("、．").tag("ToutenFullWidthPeriod")
+                    }
+                    Picker("スペースの幅", selection: stringBinding(\.spaceWidth, key: "SpaceWidth")) {
+                        Text("標準 (Space は半角、Shift + Space は全角)").tag("Standard")
+                        Text("Space も Shift + Space も半角").tag("HalfWidth")
+                        Text("Space は全角、Shift + Space は半角").tag("FullWidth")
+                    }
+                    Toggle("英単語の前後にスペース", isOn: boolBinding(\.spaceAroundEnglish, key: "SpaceAroundEnglish"))
+                    Toggle("半角数字の前後にスペース", isOn: boolBinding(\.spaceAroundNumbers, key: "SpaceAroundNumbers"))
+                    Toggle("カッコを打ったら中にカーソルを移動", isOn: boolBinding(\.cursorIntoBrackets, key: "CursorIntoBrackets"))
+                    Toggle("z + 記号・hjkl", isOn: boolBinding(\.zSymbols, key: "ZSymbols"))
+                    Toggle("カッコを全角で入力 () → （）", isOn: Binding(
+                        get: { model.fullWidthParentheses },
+                        set: { on in
+                            model.fullWidthParentheses = on
+                            model.setSymbol("()", form: on ? "（）" : nil)
                         }
-                        Slider(
-                            value: Binding(
-                                get: { model.keyboardHeightScale },
-                                set: { model.updateKeyboardHeightScale($0) }
-                            ),
-                            in: CoreConfig.minKeyboardHeightScale...CoreConfig.maxKeyboardHeightScale,
-                            step: 0.05
-                        )
-                        HStack(spacing: 8) {
-                            ForEach(Self.heightPresets) { preset in
-                                let isSelected = abs(model.keyboardHeightScale - preset.scale) < 0.01
-                                if isSelected {
-                                    Button(preset.id) { model.updateKeyboardHeightScale(preset.scale) }
-                                        .buttonStyle(.borderedProminent)
-                                        .controlSize(.small)
-                                } else {
-                                    Button(preset.id) { model.updateKeyboardHeightScale(preset.scale) }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                }
-                            }
+                    ))
+                    Picker("角括弧", selection: Binding(
+                        get: { model.squareBrackets },
+                        set: { value in
+                            model.squareBrackets = value
+                            model.setSymbol("[]", form: value == "[]" ? nil : value)
                         }
-                        Text("変更は次にキーボードを表示したとき（上の「試し打ち」欄など）から反映されます。キーボードと設定を共有するには「フルアクセスを許可」をオンにしてください。")
+                    )) {
+                        Text("[]").tag("[]")
+                        Text("「」").tag("「」")
+                        Text("［］").tag("［］")
+                    }
+                    Picker("スラッシュ", selection: Binding(
+                        get: { model.slashStyle },
+                        set: { value in
+                            model.slashStyle = value
+                            model.setSymbol("/", form: value == "/" ? nil : value)
+                        }
+                    )) {
+                        Text("/").tag("/")
+                        Text("・").tag("・")
+                        Text("／").tag("／")
+                    }
+                    Picker("二重引用符", selection: Binding(
+                        get: { model.doubleQuoteStyle },
+                        set: { value in
+                            model.doubleQuoteStyle = value
+                            model.setSymbol("\"\"", form: value == "\"\"" ? nil : value)
+                        }
+                    )) {
+                        Text("\"\"").tag("\"\"")
+                        Text("“”").tag("“”")
+                        Text("””").tag("””")
+                        Text("〝〟").tag("〝〟")
+                        Text("＂＂").tag("＂＂")
+                    }
+                    Picker("単一引用符", selection: Binding(
+                        get: { model.singleQuoteStyle },
+                        set: { value in
+                            model.singleQuoteStyle = value
+                            model.setSymbol("''", form: value == "''" ? nil : value)
+                        }
+                    )) {
+                        Text("''").tag("''")
+                        Text("‘’").tag("‘’")
+                        Text("’’").tag("’’")
+                        Text("＇＇").tag("＇＇")
+                    }
+                }
+
+                Section("打鍵数・ログ") {
+                    Picker("打鍵数", selection: stringBinding(\.keyCountMode, key: "KeyCount")) {
+                        Text("数えない").tag("Off")
+                        Text("数える").tag("Count")
+                    }
+                    if model.keyCountMode == "Off" {
+                        Text("打鍵数を記録すると、ここに合計が表示されます。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else {
+                        HStack {
+                            Text("合計")
+                            Spacer()
+                            Text(model.keyCountTotal.map { "\($0) 回" } ?? "まだ記録がありません")
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("表示を更新") { model.reloadKeyCount() }
                     }
-                    .padding(.vertical, 4)
+                    Toggle("ファイルにログを書く (meltype.log)", isOn: boolBinding(\.fileLog, key: "FileLog"))
+                    Toggle("ログに入力した文字を残す", isOn: boolBinding(\.logTypedText, key: "LogTypedText"))
+                        .disabled(!model.fileLog)
                 }
 
                 Section("辞書") {
@@ -270,6 +452,9 @@ struct MainSettingsView: View {
                 }
             }
             .navigationTitle("Meltype")
+            .onAppear {
+                model.reloadKeyCount()
+            }
         }
     }
 }

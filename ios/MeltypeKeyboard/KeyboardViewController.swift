@@ -5,6 +5,19 @@ import MeltypeCoreKit
 import SwiftUI
 import UIKit
 
+private extension RGBAColor {
+    /// 押している間の色。半透明のキーは濃く、不透明なキーは明るさを変える。
+    var pressedVariant: RGBAColor {
+        let delta = luminance > 0.55 ? -0.10 : 0.16
+        return RGBAColor(
+            red: red + delta,
+            green: green + delta,
+            blue: blue + delta,
+            alpha: alpha >= 0.75 ? alpha : min(1, alpha + 0.18)
+        )
+    }
+}
+
 @MainActor
 private final class UITextDocumentProxyWrapper: TextDocumentProxyControlling {
     weak var controller: UIInputViewController?
@@ -67,6 +80,8 @@ final class KeyboardPresentationModel: ObservableObject {
     @Published var coreError: Bool = false
     @Published var recentEmojis: [String] = []
     @Published var enterLabel: String = ReturnKeyLabel.newline.rawValue
+    @Published var theme = KeyboardTheme()
+    @Published var backgroundImage: UIImage?
 
     let candidateBar = CandidateBarState()
 
@@ -119,7 +134,21 @@ final class KeyboardPresentationModel: ObservableObject {
             self.coreError = true
         }
         loadRecentEmojis()
+        reloadTheme()
         refreshFieldTraitsAndFocus(entered: true)
+    }
+
+    /// テーマと背景画像を読み直す。アプリで変えた設定は、次にキーボードを出すときに反映される。
+    func reloadTheme() {
+        let nextTheme = CoreConfig.loadTheme()
+        theme = nextTheme
+        let hasFullAccess = hostController?.hasFullAccess ?? cachedHasFullAccess
+        if let fileName = nextTheme.backgroundImageFileName, !fileName.isEmpty {
+            let url = CoreConfig.themeBackgroundImageURL(fileName: fileName, hasFullAccess: hasFullAccess)
+            backgroundImage = UIImage(contentsOfFile: url.path)
+        } else {
+            backgroundImage = nil
+        }
     }
 
     func refreshFieldTraitsAndFocus(entered: Bool) {
@@ -591,7 +620,8 @@ public final class KeyboardViewController: UIInputViewController {
 
     override public func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // 設定アプリで変更したキーボードの高さや入力欄の属性を再表示時に即座に反映する
+        // 設定アプリで変更したテーマ・キーボードの高さ・入力欄の属性を再表示時に即座に反映する
+        model.reloadTheme()
         updateHeightConstraint(for: view.bounds.size)
         updatePadLayoutFlags(for: view.bounds.size)
         model.refreshFieldTraitsAndFocus(entered: true)
@@ -673,74 +703,136 @@ struct KeyboardRootView: View {
 
     var body: some View {
         let isPad = model.showDismissKey
-        Group {
-            if model.coreError {
-                FallbackKeyboardView(
-                    needsGlobeKey: model.needsGlobeKey,
-                    onSwitchKeyboard: { model.performAction(.nextInputMode) },
-                    onRetry: {
-                        if let vc = model.hostController {
-                            model.attach(to: vc)
-                        }
-                    }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: isPad ? 8 : 5) {
-                    CandidateBarView(
-                        state: candidateBar,
-                        isPadStyle: isPad,
-                        isExpanded: model.showingExpandedCandidates,
-                        onSelect: { model.selectCandidate($0) },
-                        onToggleExpand: {
-                            model.showingEmoji = false
-                            model.showingExpandedCandidates.toggle()
+        let theme = model.theme
+        ZStack {
+            ThemeBackgroundView(theme: theme, image: model.backgroundImage)
+
+            Group {
+                if model.coreError {
+                    FallbackKeyboardView(
+                        needsGlobeKey: model.needsGlobeKey,
+                        onSwitchKeyboard: { model.performAction(.nextInputMode) },
+                        onRetry: {
+                            if let vc = model.hostController {
+                                model.attach(to: vc)
+                            }
                         }
                     )
-
-                    if model.showingEmoji {
-                        EmojiKeyboardPanel(
-                            recents: model.recentEmojis,
-                            onSelectEmoji: { model.insertEmoji($0) },
-                            onClose: { model.performAction(.emoji) },
-                            onDelete: { model.performAction(.delete) }
-                        )
-                    } else if model.showingExpandedCandidates {
-                        ExpandedCandidatesPanel(
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: isPad ? 8 : 5) {
+                        CandidateBarView(
+                            theme: theme,
                             state: candidateBar,
                             isPadStyle: isPad,
+                            isExpanded: model.showingExpandedCandidates,
                             onSelect: { model.selectCandidate($0) },
-                            onClose: { model.showingExpandedCandidates = false }
+                            onToggleExpand: {
+                                model.showingEmoji = false
+                                model.showingExpandedCandidates.toggle()
+                            }
                         )
-                    } else {
-                        FastKeyGridRepresentable(
-                            spec: KeyLayouts.layout(
-                                for: model.currentLayout,
-                                needsGlobeKey: model.needsGlobeKey,
-                                originLetterLayout: model.originLetterLayout,
-                                enterLabel: model.enterLabel,
-                                includeDismissKey: isPad
-                            ),
-                            shiftMode: model.shiftMode,
-                            onAction: { model.performAction($0) },
-                            onSecondaryText: { model.performAction(.text($0)) },
-                            onSpaceSlide: { model.handleSpaceHorizontalSteps($0) },
-                            onSpaceVerticalSwipe: { model.toggleLanguageMode() }
-                        )
+
+                        if model.showingEmoji {
+                            EmojiKeyboardPanel(
+                                theme: theme,
+                                recents: model.recentEmojis,
+                                onSelectEmoji: { model.insertEmoji($0) },
+                                onClose: { model.performAction(.emoji) },
+                                onDelete: { model.performAction(.delete) }
+                            )
+                        } else if model.showingExpandedCandidates {
+                            ExpandedCandidatesPanel(
+                                theme: theme,
+                                state: candidateBar,
+                                isPadStyle: isPad,
+                                onSelect: { model.selectCandidate($0) },
+                                onClose: { model.showingExpandedCandidates = false }
+                            )
+                        } else {
+                            FastKeyGridRepresentable(
+                                spec: KeyLayouts.layout(
+                                    for: model.currentLayout,
+                                    needsGlobeKey: model.needsGlobeKey,
+                                    originLetterLayout: model.originLetterLayout,
+                                    enterLabel: model.enterLabel,
+                                    includeDismissKey: isPad,
+                                    layoutConfig: theme.keyboardLayout
+                                ),
+                                shiftMode: model.shiftMode,
+                                theme: theme,
+                                onAction: { model.performAction($0) },
+                                onSecondaryText: { model.performAction(.text($0)) },
+                                onSpaceSlide: { model.handleSpaceHorizontalSteps($0) },
+                                onSpaceVerticalSwipe: { model.toggleLanguageMode() }
+                            )
+                        }
                     }
+                    .padding(.horizontal, isPad ? 9 : 4)
+                    .padding(.top, isPad ? 4 : 4)
+                    .padding(.bottom, isPad ? 10 : 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, isPad ? 9 : 4)
-                .padding(.top, isPad ? 4 : 4)
-                .padding(.bottom, isPad ? 10 : 6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(KeyCapColors.keyboardGlassTint)
-        .background(.ultraThinMaterial)
+    }
+}
+
+/// テーマの背景 (単色・グラデーション・画像) と明るさの調整。
+private struct ThemeBackgroundView: View {
+    let theme: KeyboardTheme
+    let image: UIImage?
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                backgroundContent(size: geometry.size)
+                if theme.backgroundBrightness < 0 {
+                    Color.black.opacity(min(0.85, -theme.backgroundBrightness))
+                } else if theme.backgroundBrightness > 0 {
+                    Color.white.opacity(min(0.85, theme.backgroundBrightness))
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func backgroundContent(size: CGSize) -> some View {
+        switch theme.backgroundMode {
+        case .solid:
+            theme.backgroundColor.swiftUIColor
+        case .gradient:
+            gradient
+        case .image:
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+            } else {
+                theme.gradientStartColor.swiftUIColor
+            }
+        }
+    }
+
+    private var gradient: LinearGradient {
+        let radians = theme.gradientAngle * .pi / 180
+        let dx = cos(radians) / 2
+        let dy = sin(radians) / 2
+        return LinearGradient(
+            colors: [theme.gradientStartColor.swiftUIColor, theme.gradientEndColor.swiftUIColor],
+            startPoint: UnitPoint(x: 0.5 - dx, y: 0.5 - dy),
+            endPoint: UnitPoint(x: 0.5 + dx, y: 0.5 + dy)
+        )
     }
 }
 
 private struct CandidateBarView: View {
+    let theme: KeyboardTheme
     @ObservedObject var state: CandidateBarState
     let isPadStyle: Bool
     let isExpanded: Bool
@@ -757,7 +849,7 @@ private struct CandidateBarView: View {
                             let title = "\(base)  Meltype"
                             Text(title)
                                 .font(.system(size: isPadStyle ? 13 : 12, weight: .regular))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(theme.secondaryForegroundColor.swiftUIColor)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                         } else {
@@ -767,14 +859,14 @@ private struct CandidateBarView: View {
                                 } label: {
                                     Text(choice.label)
                                         .font(.system(size: isPadStyle ? 18 : 16, weight: idx == state.selectedIndex ? .medium : .regular))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(theme.foregroundColor.swiftUIColor)
                                         .padding(.horizontal, isPadStyle ? 14 : 11)
                                         .padding(.vertical, 6)
                                         .background(
                                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .fill(idx == state.selectedIndex ? KeyCapColors.regularBackground : Color.clear)
+                                                .fill(idx == state.selectedIndex && theme.keyBackgroundEnabled ? theme.keyBackgroundColor.swiftUIColor : Color.clear)
                                                 .shadow(
-                                                    color: idx == state.selectedIndex ? KeyCapColors.keyShadow : Color.clear,
+                                                    color: idx == state.selectedIndex ? Color.black.opacity(0.2) : Color.clear,
                                                     radius: 0,
                                                     x: 0,
                                                     y: 1
@@ -786,7 +878,7 @@ private struct CandidateBarView: View {
 
                                 if idx + 1 < state.candidates.count {
                                     Rectangle()
-                                        .fill(Color.secondary.opacity(0.22))
+                                        .fill(theme.secondaryForegroundColor.swiftUIColor.opacity(0.3))
                                         .frame(width: 1, height: 18)
                                 }
                             }
@@ -812,7 +904,7 @@ private struct CandidateBarView: View {
                 Button(action: onToggleExpand) {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: isPadStyle ? 15 : 13, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.secondaryForegroundColor.swiftUIColor)
                         .frame(width: isPadStyle ? 36 : 32, height: isPadStyle ? 36 : 32)
                         .contentShape(Rectangle())
                 }
@@ -826,6 +918,7 @@ private struct CandidateBarView: View {
 
 /// 候補が多いときに盤面エリアへ複数行グリッドで全候補を展開するパネル。
 private struct ExpandedCandidatesPanel: View {
+    let theme: KeyboardTheme
     @ObservedObject var state: CandidateBarState
     let isPadStyle: Bool
     let onSelect: (CandidateChoice) -> Void
@@ -833,6 +926,12 @@ private struct ExpandedCandidatesPanel: View {
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: isPadStyle ? 96 : 78), spacing: 6)]
+    }
+
+    private func expandedFill(isSelected: Bool) -> Color {
+        let enabled = isSelected ? theme.keyBackgroundEnabled : theme.specialKeyBackgroundEnabled
+        guard enabled else { return .clear }
+        return (isSelected ? theme.keyBackgroundColor : theme.specialKeyBackgroundColor).swiftUIColor
     }
 
     var body: some View {
@@ -845,7 +944,7 @@ private struct ExpandedCandidatesPanel: View {
                         } label: {
                             Text(choice.label)
                                 .font(.system(size: isPadStyle ? 18 : 16, weight: idx == state.selectedIndex ? .semibold : .regular))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(theme.foregroundColor.swiftUIColor)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                                 .frame(maxWidth: .infinity)
@@ -853,8 +952,8 @@ private struct ExpandedCandidatesPanel: View {
                                 .padding(.vertical, 9)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(idx == state.selectedIndex ? KeyCapColors.regularBackground : KeyCapColors.specialBackground)
-                                        .shadow(color: KeyCapColors.keyShadow, radius: 0, x: 0, y: 1)
+                                        .fill(expandedFill(isSelected: idx == state.selectedIndex))
+                                        .shadow(color: Color.black.opacity(0.2), radius: 0, x: 0, y: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -867,13 +966,13 @@ private struct ExpandedCandidatesPanel: View {
                 Spacer()
                 Button("キーボードに戻る", action: onClose)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(theme.foregroundColor.swiftUIColor)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(KeyCapColors.specialBackground)
-                            .shadow(color: KeyCapColors.keyShadow, radius: 0, x: 0, y: 1)
+                            .fill(theme.specialKeyBackgroundEnabled ? theme.specialKeyBackgroundColor.swiftUIColor : Color.clear)
+                            .shadow(color: Color.black.opacity(0.2), radius: 0, x: 0, y: 1)
                     )
                     .buttonStyle(.plain)
             }
@@ -882,75 +981,20 @@ private struct ExpandedCandidatesPanel: View {
     }
 }
 
-/// 最新 iOS / iPadOS (Liquid Glass) に合わせた半透明ガラスカラーパレット (UIKit 用)。
-private enum KeyCapUIColors {
-    static let keyboardGlassTint = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 0.08, alpha: 0.30)
-            : UIColor(white: 1.0, alpha: 0.24)
-    }
-
-    static let regularBackground = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.20)
-            : UIColor(white: 1.0, alpha: 0.88)
-    }
-
-    static let pressedRegularBackground = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.38)
-            : UIColor(red: 0.68, green: 0.70, blue: 0.74, alpha: 0.92)
-    }
-
-    static let specialBackground = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.16)
-            : UIColor(white: 1.0, alpha: 0.84)
-    }
-
-    static let enterBackground = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.26)
-            : UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 0.72)
-    }
-
-    static let secondaryLabel = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 0.76, alpha: 1.0)
-            : UIColor(white: 0.54, alpha: 1.0)
-    }
-
-    static let keyBorder = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.15)
-            : UIColor(white: 1.0, alpha: 0.75)
-    }
-
-    static let keyShadow = UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(white: 0.0, alpha: 0.30)
-            : UIColor(white: 0.0, alpha: 0.12)
-    }
-}
-
-/// SwiftUI コンポーネント (背景・候補バー・絵文字パネル) 向けのカラーと定数。
-private enum KeyCapColors {
+/// キーの角丸と、押下ハイライトを離したあとに見せておく時間 (ms)。
+private enum KeyCapMetrics {
     /// 素早いタップでも押下時のハイライトが視認できるよう、離した直後に維持する時間 (ms)。
     static let pressHighlightHoldMs = 65
     /// iPadOS 26 / iOS 26 準拠の柔らかくモダンな角丸半径。
     static let padCornerRadius: CGFloat = 11
     static let phoneCornerRadius: CGFloat = 8
-
-    static let keyboardGlassTint = Color(KeyCapUIColors.keyboardGlassTint)
-    static let regularBackground = Color(KeyCapUIColors.regularBackground)
-    static let specialBackground = Color(KeyCapUIColors.specialBackground)
-    static let keyShadow = Color(KeyCapUIColors.keyShadow)
 }
 
 /// UIKit ベースの高速マルチタッチキー盤面を SwiftUI へブリッジする View。
 private struct FastKeyGridRepresentable: UIViewRepresentable {
     let spec: KeyboardLayoutSpec
     let shiftMode: ShiftMode
+    let theme: KeyboardTheme
     let onAction: (KeyAction) -> Void
     let onSecondaryText: (String) -> Void
     let onSpaceSlide: (Int) -> Void
@@ -962,7 +1006,7 @@ private struct FastKeyGridRepresentable: UIViewRepresentable {
         view.onSecondaryText = onSecondaryText
         view.onSpaceSlide = onSpaceSlide
         view.onSpaceVerticalSwipe = onSpaceVerticalSwipe
-        view.apply(spec: spec, shiftMode: shiftMode)
+        view.apply(spec: spec, shiftMode: shiftMode, theme: theme)
         return view
     }
 
@@ -971,7 +1015,7 @@ private struct FastKeyGridRepresentable: UIViewRepresentable {
         uiView.onSecondaryText = onSecondaryText
         uiView.onSpaceSlide = onSpaceSlide
         uiView.onSpaceVerticalSwipe = onSpaceVerticalSwipe
-        uiView.apply(spec: spec, shiftMode: shiftMode)
+        uiView.apply(spec: spec, shiftMode: shiftMode, theme: theme)
     }
 }
 
@@ -1008,6 +1052,7 @@ private final class KeyCapUIView: UIView {
     private(set) var key: KeySpec
     private var shiftMode: ShiftMode = .off
     private var isPadStyle: Bool = false
+    private var theme = KeyboardTheme()
     private var isHighlighted: Bool = false
     private var isFlickingDown: Bool = false
 
@@ -1016,10 +1061,11 @@ private final class KeyCapUIView: UIView {
     private var lastShadowBounds: CGRect = .zero
     private var lastShadowRadius: CGFloat = -1
 
-    init(key: KeySpec, shiftMode: ShiftMode, isPadStyle: Bool) {
+    init(key: KeySpec, shiftMode: ShiftMode, isPadStyle: Bool, theme: KeyboardTheme) {
         self.key = key
         self.shiftMode = shiftMode
         self.isPadStyle = isPadStyle
+        self.theme = theme
         super.init(frame: .zero)
 
         isUserInteractionEnabled = false
@@ -1045,7 +1091,7 @@ private final class KeyCapUIView: UIView {
         iconView.contentMode = .center
         addSubview(iconView)
 
-        configure(key: key, shiftMode: shiftMode, isPadStyle: isPadStyle, force: true)
+        configure(key: key, shiftMode: shiftMode, isPadStyle: isPadStyle, theme: theme, force: true)
     }
 
     @available(*, unavailable)
@@ -1053,7 +1099,7 @@ private final class KeyCapUIView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(key: KeySpec, shiftMode: ShiftMode, isPadStyle: Bool, force: Bool = false) {
+    func configure(key: KeySpec, shiftMode: ShiftMode, isPadStyle: Bool, theme: KeyboardTheme, force: Bool = false) {
         let changed = force
             || self.key.id != key.id
             || self.key.label != key.label
@@ -1062,14 +1108,16 @@ private final class KeyCapUIView: UIView {
             || self.key.accessibilityLabel != key.accessibilityLabel
             || self.shiftMode != shiftMode
             || self.isPadStyle != isPadStyle
+            || self.theme != theme
         guard changed else { return }
 
         self.key = key
         self.shiftMode = shiftMode
         self.isPadStyle = isPadStyle
+        self.theme = theme
         accessibilityLabel = key.accessibilityLabel
 
-        let corner = isPadStyle ? KeyCapColors.padCornerRadius : KeyCapColors.phoneCornerRadius
+        let corner = isPadStyle ? KeyCapMetrics.padCornerRadius : KeyCapMetrics.phoneCornerRadius
         if layer.cornerRadius != corner {
             layer.cornerRadius = corner
             lastShadowBounds = .zero
@@ -1092,7 +1140,7 @@ private final class KeyCapUIView: UIView {
         } else if delayedRelease && isHighlighted {
             let gen = highlightGeneration
             let timer = Timer(
-                timeInterval: Double(KeyCapColors.pressHighlightHoldMs) / 1000.0,
+                timeInterval: Double(KeyCapMetrics.pressHighlightHoldMs) / 1000.0,
                 repeats: false
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -1214,23 +1262,32 @@ private final class KeyCapUIView: UIView {
         isPadStyle && key.secondaryLabel != nil && key.action != .space && key.action != .delete
     }
 
+    /// 英数字以外のキー (シフト・削除・記号・スペース・確定・切替など)。テーマの色を分ける。
     private var isSpecial: Bool {
-        switch key.action {
-        case .romaji, .text:
-            return key.action == .text("\t")
-        case .space:
-            return false
-        default:
-            return true
-        }
+        !key.isAlphanumeric
     }
 
-    private var isEnterKey: Bool {
-        key.action == .enter
+    private var keyBackgroundColor: RGBAColor {
+        isSpecial ? theme.specialKeyBackgroundColor : theme.keyBackgroundColor
     }
 
-    private var isCommitAction: Bool {
-        isEnterKey && key.label == "確定"
+    private var keyBackgroundEnabled: Bool {
+        isSpecial ? theme.specialKeyBackgroundEnabled : theme.keyBackgroundEnabled
+    }
+
+    /// 背景の上に重ねたキーの色。文字色のコントラストを決めるのに使う。
+    private var compositedKeyColor: RGBAColor {
+        keyBackgroundEnabled
+            ? keyBackgroundColor.blended(over: theme.representativeBackgroundColor)
+            : theme.representativeBackgroundColor
+    }
+
+    private var foregroundTextColor: UIColor {
+        compositedKeyColor.contrastingTextColor.uiColor
+    }
+
+    private var secondaryTextColor: UIColor {
+        foregroundTextColor.withAlphaComponent(0.62)
     }
 
     private var isActiveShift: Bool {
@@ -1318,19 +1375,19 @@ private final class KeyCapUIView: UIView {
                 ofSize: isFlickingDown ? 16 : 12,
                 weight: isFlickingDown ? .medium : .regular
             )
-            secondaryLabelView.textColor = isFlickingDown ? .label : KeyCapUIColors.secondaryLabel
+            secondaryLabelView.textColor = isFlickingDown ? foregroundTextColor : secondaryTextColor
 
             mainLabelView.text = displayLabel
             mainLabelView.font = .systemFont(ofSize: 24, weight: .regular)
             mainLabelView.textAlignment = .center
             mainLabelView.textColor = isFlickingDown
-                ? UIColor.secondaryLabel.withAlphaComponent(0.4)
-                : .label
+                ? foregroundTextColor.withAlphaComponent(0.4)
+                : foregroundTextColor
             return
         }
 
         secondaryLabelView.isHidden = true
-        let fg: UIColor = isCommitAction ? .white : .label
+        let fg: UIColor = foregroundTextColor
 
         if let symbol = sfSymbolName {
             iconView.isHidden = false
@@ -1346,7 +1403,7 @@ private final class KeyCapUIView: UIView {
             if key.action == .space {
                 if isPadStyle {
                     mainLabelView.font = .systemFont(ofSize: 13, weight: .regular)
-                    mainLabelView.textColor = KeyCapUIColors.secondaryLabel
+                    mainLabelView.textColor = secondaryTextColor
                     mainLabelView.textAlignment = .right
                 } else {
                     mainLabelView.font = .systemFont(ofSize: 15, weight: .regular)
@@ -1372,22 +1429,24 @@ private final class KeyCapUIView: UIView {
     }
 
     private func updateAppearance() {
-        let fill: UIColor
-        if isCommitAction {
-            fill = UIColor.tintColor.withAlphaComponent(isHighlighted ? 0.65 : 0.88)
-        } else if isActiveShift || isHighlighted {
-            fill = KeyCapUIColors.pressedRegularBackground
-        } else if isEnterKey {
-            fill = KeyCapUIColors.enterBackground
+        let base = keyBackgroundColor
+        let borderEnabled = isSpecial ? theme.specialKeyBorderEnabled : theme.keyBorderEnabled
+        let borderColor = isSpecial ? theme.specialKeyBorderColor : theme.keyBorderColor
+        let active = isHighlighted || isActiveShift
+
+        let fill: RGBAColor
+        if keyBackgroundEnabled {
+            fill = active ? base.pressedVariant : base
         } else {
-            fill = isSpecial ? KeyCapUIColors.specialBackground : KeyCapUIColors.regularBackground
+            fill = active ? base.withAlpha(max(0.28, min(1, base.alpha + 0.2))) : .clear
         }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        backgroundColor = fill
-        layer.borderColor = KeyCapUIColors.keyBorder.resolvedColor(with: traitCollection).cgColor
-        layer.shadowColor = KeyCapUIColors.keyShadow.resolvedColor(with: traitCollection).cgColor
+        backgroundColor = fill.uiColor
+        layer.borderWidth = borderEnabled ? 0.5 : 0
+        layer.borderColor = borderEnabled ? borderColor.uiColor.cgColor : UIColor.clear.cgColor
+        layer.shadowColor = UIColor.black.withAlphaComponent(0.28).cgColor
         CATransaction.commit()
     }
 }
@@ -1395,6 +1454,7 @@ private final class KeyCapUIView: UIView {
 /// iPhone コンパクト盤面で押下中の文字キーを親指の上に拡大表示する軽量ポップアップ。
 private final class KeyPopupUIView: UIView {
     private let labelView = UILabel()
+    private var theme = KeyboardTheme()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1418,10 +1478,19 @@ private final class KeyPopupUIView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func apply(theme: KeyboardTheme) {
+        guard self.theme != theme else { return }
+        self.theme = theme
+        layer.cornerRadius = 10 * CGFloat(theme.popupSize)
+        updateColors()
+    }
+
     func show(text: String, above keyFrame: CGRect, in containerBounds: CGRect) {
         labelView.text = text
-        let width = max(keyFrame.width + 14, 44)
-        let height: CGFloat = 50
+        let scale = CGFloat(theme.popupSize)
+        labelView.font = .systemFont(ofSize: 30 * scale, weight: .regular)
+        let width = max(keyFrame.width + 14, 44) * scale
+        let height: CGFloat = 50 * scale
         let x = max(2, min(containerBounds.width - width - 2, keyFrame.midX - width / 2))
         // 上段キーでもキーボード上端 (候補バーの高さ分) で切れないようにクランプする
         let y = max(-38, keyFrame.minY - height - 4)
@@ -1447,9 +1516,9 @@ private final class KeyPopupUIView: UIView {
     }
 
     private func updateColors() {
-        backgroundColor = KeyCapUIColors.regularBackground.resolvedColor(with: traitCollection)
-        labelView.textColor = .label
-        layer.borderColor = KeyCapUIColors.keyBorder.resolvedColor(with: traitCollection).cgColor
+        backgroundColor = theme.popupBackgroundColor.uiColor
+        labelView.textColor = theme.popupTextColor.uiColor
+        layer.borderColor = theme.keyBorderColor.uiColor.cgColor
         layer.shadowColor = UIColor.black.cgColor
     }
 }
@@ -1526,7 +1595,8 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func apply(spec: KeyboardLayoutSpec, shiftMode: ShiftMode) {
+    func apply(spec: KeyboardLayoutSpec, shiftMode: ShiftMode, theme: KeyboardTheme) {
+        popupView.apply(theme: theme)
         let sig = LayoutStructureSignature(
             isPadStyle: spec.isPadStyle,
             rowKeyIds: spec.rowSpecs.map { $0.keys.map(\.id) },
@@ -1544,7 +1614,8 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
                         keyViews[flatIndex].configure(
                             key: key,
                             shiftMode: shiftMode,
-                            isPadStyle: spec.isPadStyle
+                            isPadStyle: spec.isPadStyle,
+                            theme: theme
                         )
                     }
                     flatIndex += 1
@@ -1570,7 +1641,7 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
             indices.reserveCapacity(rowSpec.keys.count)
             weights.reserveCapacity(rowSpec.keys.count)
             for key in rowSpec.keys {
-                let cap = KeyCapUIView(key: key, shiftMode: shiftMode, isPadStyle: spec.isPadStyle)
+                let cap = KeyCapUIView(key: key, shiftMode: shiftMode, isPadStyle: spec.isPadStyle, theme: theme)
                 addSubview(cap)
                 indices.append(keyViews.count)
                 weights.append(key.widthWeight)
@@ -1908,6 +1979,7 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
 }
 
 private struct EmojiKeyboardPanel: View {
+    let theme: KeyboardTheme
     let recents: [String]
     let onSelectEmoji: (String) -> Void
     let onClose: () -> Void
@@ -1946,25 +2018,25 @@ private struct EmojiKeyboardPanel: View {
             HStack {
                 Button("あa / ABC", action: onClose)
                     .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(theme.foregroundColor.swiftUIColor)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(KeyCapColors.specialBackground)
-                            .shadow(color: KeyCapColors.keyShadow, radius: 0, x: 0, y: 1)
+                            .fill(theme.specialKeyBackgroundEnabled ? theme.specialKeyBackgroundColor.swiftUIColor : Color.clear)
+                            .shadow(color: Color.black.opacity(0.2), radius: 0, x: 0, y: 1)
                     )
                 Spacer()
                 Button(action: onDelete) {
                     Image(systemName: "delete.left")
                         .font(.system(size: 18, weight: .light))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(theme.foregroundColor.swiftUIColor)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(KeyCapColors.specialBackground)
-                                .shadow(color: KeyCapColors.keyShadow, radius: 0, x: 0, y: 1)
+                                .fill(theme.specialKeyBackgroundEnabled ? theme.specialKeyBackgroundColor.swiftUIColor : Color.clear)
+                                .shadow(color: Color.black.opacity(0.2), radius: 0, x: 0, y: 1)
                         )
                 }
             }

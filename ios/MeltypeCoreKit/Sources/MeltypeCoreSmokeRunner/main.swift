@@ -39,13 +39,19 @@ private final class SmokeTextProxy: TextDocumentProxyControlling {
     func adjustTextPosition(byCharacterOffset offset: Int) {}
 }
 
+private func writeStderr(_ text: String) {
+    if let data = text.data(using: .utf8) {
+        FileHandle.standardError.write(data)
+    }
+}
+
 @main
 struct MeltypeCoreSmokeRunner {
     @MainActor
     static func main() throws {
         guard let libPath = ProcessInfo.processInfo.environment["MELTYPE_NATIVE_LIB"],
               !libPath.isEmpty else {
-            fputs("MELTYPE_NATIVE_LIB is not set\n", stderr)
+            writeStderr("MELTYPE_NATIVE_LIB is not set\n")
             Foundation.exit(1)
         }
 
@@ -62,7 +68,7 @@ struct MeltypeCoreSmokeRunner {
         func dumpLog() {
             let logURL = tempDir.appendingPathComponent("meltype.log")
             if let logText = try? String(contentsOf: logURL, encoding: .utf8), !logText.isEmpty {
-                fputs("--- meltype.log ---\n\(logText)\n-------------------\n", stderr)
+                writeStderr("--- meltype.log ---\n\(logText)\n-------------------\n")
             }
         }
 
@@ -71,14 +77,14 @@ struct MeltypeCoreSmokeRunner {
             dictionaryDirectoryURL: nil,
             explicitLibraryPath: libPath
         ) else {
-            fputs("Failed to initialize MeltypeCoreSession: \(MeltypeCoreSession.lastLoadError)\n", stderr)
+            writeStderr("Failed to initialize MeltypeCoreSession: \(MeltypeCoreSession.lastLoadError)\n")
             dumpLog()
             Foundation.exit(1)
         }
 
         let session = MeltypeCoreSession()
         guard session.isAvailable else {
-            fputs("MeltypeCoreSession handle is unavailable\n", stderr)
+            writeStderr("MeltypeCoreSession handle is unavailable\n")
             dumpLog()
             Foundation.exit(1)
         }
@@ -90,7 +96,7 @@ struct MeltypeCoreSmokeRunner {
             let facts = adapter.fieldFacts(from: proxy)
             let event = ImeEventFactory.characterKey(scalar, shift: false, field: facts)
             guard let reply = session.handle(eventJSON: event) else {
-                fputs("handle() returned nil for event: \(event)\n", stderr)
+                writeStderr("handle() returned nil for event: \(event)\n")
                 dumpLog()
                 Foundation.exit(1)
             }
@@ -98,21 +104,21 @@ struct MeltypeCoreSmokeRunner {
         }
 
         guard proxy.marked == "こんにちは" else {
-            fputs("Unexpected marked text: \(String(describing: proxy.marked))\n", stderr)
+            writeStderr("Unexpected marked text: \(String(describing: proxy.marked))\n")
             Foundation.exit(1)
         }
 
         let dict = UserDictionaryClient(dataDirectoryURL: tempDir)
         let hiragana = dict.toHiragana("nihongo")
         guard hiragana == "にほんご" else {
-            fputs("Unexpected typed reading: \(hiragana)\n", stderr)
+            writeStderr("Unexpected typed reading: \(hiragana)\n")
             Foundation.exit(1)
         }
 
         let addRes = dict.add(reading: "nihongo", word: "日本語")
         guard addRes.error == nil,
               addRes.words?.contains(where: { $0.reading == "にほんご" && $0.word == "日本語" }) == true else {
-            fputs("User dictionary add failed: \(String(describing: addRes.error))\n", stderr)
+            writeStderr("User dictionary add failed: \(String(describing: addRes.error))\n")
             Foundation.exit(1)
         }
 
