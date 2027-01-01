@@ -257,6 +257,10 @@ public static unsafe class Exports
         }
     }
 
+    /// <summary>config.json の形式の版 (<see cref="Config.Settings.SettingsVersion"/> の今の値)。旧い版から移行する前に書く。</summary>
+    [UnmanagedCallersOnly(EntryPoint = "meltype_settings_version")]
+    public static int SettingsVersion() => Config.Settings.CurrentVersion;
+
     /// <summary>
     /// Android の設定画面のユーザー辞書の登録で打った読みを、ひらがなにする (設定アプリと同じ <see cref="TypedReading"/>。kigoutou → きごうとう)。
     /// dataDirectory の dictionaries/romaji.txt (ユーザーのローマ字の表) も使う。英字が無ければ前後の空白を除いただけで返す。

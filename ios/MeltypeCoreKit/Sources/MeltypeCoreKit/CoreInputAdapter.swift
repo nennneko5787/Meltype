@@ -61,10 +61,19 @@ public final class CoreInputAdapter {
     /// 自分の編集直後に非同期で飛んでくる textDidChange を見分けるための期待スナップショット。
     private var expectedSnapshots: [ProxySnapshot] = []
 
+    /// 直近の自分の編集が残したスナップショット。textDidChange と selectionDidChange の両方に
+    /// 同じ状態が届くことがあるので、期待キューから消えたあとも同じ通知を見分ける。
+    private var lastOwnSnapshot: ProxySnapshot?
+
     /// 変換中 (isComposing) に変わらない前後文脈を保持し、毎打鍵の XPC (documentContextBeforeInput 等) 往復を避ける。
     private var cachedBefore: String?
     private var cachedAfter: String?
     private var hasCachedContext: Bool = false
+
+    /// 未確定の入力が始まったときの、確定済みの前後文脈。入力欄のタップなどで文脈キャッシュを
+    /// 破棄したあとも、未確定文字列の中のカーソル位置を求めるのに使う。
+    private var compositionBefore: String?
+    private var compositionAfter: String?
 
     public init() {}
 
@@ -78,10 +87,16 @@ public final class CoreInputAdapter {
     }
 
     /// フォーカス変更や外部からのカーソル移動時に前後文脈キャッシュを破棄する。
-    public func invalidateContextCache() {
+    /// preserveComposition なら、未確定の入力が始まったときの前後文脈は残す (変換中の文節のタップに使う)。
+    public func invalidateContextCache(preserveComposition: Bool = false) {
         cachedBefore = nil
         cachedAfter = nil
         hasCachedContext = false
+        lastOwnSnapshot = nil
+        if !preserveComposition {
+            compositionBefore = nil
+            compositionAfter = nil
+        }
     }
 
     /// 自分の編集（直接 insertText / deleteBackward 等を含む）直後の状態を記録する。
@@ -105,6 +120,7 @@ public final class CoreInputAdapter {
     }
 
     private func appendExpectedSnapshot(_ snap: ProxySnapshot) {
+        lastOwnSnapshot = snap
         if expectedSnapshots.last != snap {
             expectedSnapshots.append(snap)
             if expectedSnapshots.count > 8 {
@@ -113,7 +129,7 @@ public final class CoreInputAdapter {
         }
     }
 
-    /// textDidChange が自分の編集による非同期通知であれば true を返す (CaretMoved を送らない)。
+    /// textDidChange / selectionDidChange が自分の編集による非同期通知であれば true を返す (CaretMoved を送らない)。
     /// ユーザーやアプリによる外部のカーソル移動であれば false を返し、期待キューと文脈キャッシュをクリアする。
     public func consumeOwnTextChange(from proxy: TextDocumentProxyControlling?) -> Bool {
         guard let proxy else { return false }
@@ -122,6 +138,7 @@ public final class CoreInputAdapter {
             expectedSnapshots.removeFirst(idx + 1)
             return true
         }
+        if current == lastOwnSnapshot { return true }
         if isComposing,
            let before = proxy.documentContextBeforeInput,
            before.hasSuffix(shownComposing),
@@ -129,8 +146,93 @@ public final class CoreInputAdapter {
             return true
         }
         expectedSnapshots.removeAll()
-        invalidateContextCache()
+        invalidateContextCache(preserveComposition: true)
         return false
+    }
+
+    /// 入力欄のタップやアプリによる消去で未確定の表示が終わったとき、アダプタの未確定状態を捨てる。
+    /// 入力欄には書かない。呼び出し側が必要なら先に unmarkText する。
+    /// (アプリが入力欄を空にしたときは、古い未確定文字列を書き戻さない。)
+    public func finishComposingExternally(from proxy: TextDocumentProxyControlling?) {
+        clear()
+        if let proxy {
+            appendExpectedSnapshot(Self.captureSnapshot(from: proxy))
+        }
+    }
+
+    /// 未確定の入力が始まったときの確定済み前後文脈をキャッシュに戻す。
+    /// 入力欄のタップで文脈キャッシュを破棄したあとも、変換中の文節選択など同じ未確定入力を続けるときに使う。
+    public func restoreCompositionContext() {
+        guard let before = compositionBefore, let after = compositionAfter else { return }
+        cachedBefore = before
+        cachedAfter = after
+        hasCachedContext = true
+    }
+
+    /// 未確定の変換中の表示で、入力欄のカーソル (文節のタップ) が指す文節の番号。
+    /// 入力欄の文脈からカーソル位置を求められないときは null。
+    public func clauseIndexAtCaret(from proxy: TextDocumentProxyControlling?) -> Int? {
+        guard let proxy, let view = latestView, view.converting, !view.clauses.isEmpty,
+              isComposing, let rawBefore = proxy.documentContextBeforeInput,
+              let offset = markedCaretUTF16Offset(rawBefore) else { return nil }
+        let clauses = view.clauses
+        let selectedText = proxy.selectedText
+        // 変換中の表示で選択している文節 (setMarkedText の selectedRange) は、selectedText で確かめる
+        if let selectedText, !selectedText.isEmpty {
+            var total = 0
+            var firstMatch: Int?
+            var containingMatch: Int?
+            for (index, clause) in clauses.enumerated() {
+                let length = clause.utf16.count
+                let start = total
+                let end = total + length
+                total = end
+                guard length > 0, clause == selectedText else { continue }
+                if firstMatch == nil { firstMatch = index }
+                if offset >= start && offset <= end { containingMatch = index }
+            }
+            if let containingMatch { return containingMatch }
+            if let firstMatch { return firstMatch }
+        }
+        var total = 0
+        for (index, clause) in clauses.enumerated() {
+            let length = clause.utf16.count
+            let start = total
+            let end = total + length
+            total = end
+            guard length > 0 else { continue }
+            if offset > start && offset <= end { return index }
+            if offset == 0 && start == 0 { return index }
+        }
+        if offset >= total { return clauses.lastIndex(where: { !$0.isEmpty }) }
+        return nil
+    }
+
+    /// 入力欄のカーソルが未確定文字列 (shownComposing) の中の何文字目 (UTF-16) にあるか。
+    private func markedCaretUTF16Offset(_ rawBefore: String) -> Int? {
+        let raw = rawBefore as NSString
+        let marked = shownComposing as NSString
+        let rawLength = raw.length
+        let markedLength = marked.length
+        if rawLength >= markedLength && raw.hasSuffix(shownComposing) { return markedLength }
+        guard let before = compositionBefore ?? cachedBefore else { return nil }
+        let base = before as NSString
+        let baseLength = base.length
+        let maxPrefix = min(markedLength, rawLength)
+        for prefixLength in stride(from: maxPrefix, through: 0, by: -1) {
+            if prefixLength > 0 {
+                let prefix = marked.substring(with: NSRange(location: 0, length: prefixLength))
+                if !raw.hasSuffix(prefix) { continue }
+            }
+            let remaining = rawLength - prefixLength
+            let compare = min(baseLength, remaining)
+            if baseLength > 0 && compare == 0 { continue }
+            if compare == 0 { return prefixLength }
+            let rawPart = raw.substring(with: NSRange(location: remaining - compare, length: compare))
+            let basePart = base.substring(with: NSRange(location: baseLength - compare, length: compare))
+            if rawPart == basePart { return prefixLength }
+        }
+        return nil
     }
 
     private static func captureSnapshot(from proxy: TextDocumentProxyControlling) -> ProxySnapshot {
@@ -186,6 +288,8 @@ public final class CoreInputAdapter {
         cachedBefore = before
         cachedAfter = after
         hasCachedContext = true
+        compositionBefore = before
+        compositionAfter = after
 
         let selection: String?
         if !isComposing, let sel = proxy.selectedText, !sel.isEmpty {
@@ -216,6 +320,7 @@ public final class CoreInputAdapter {
     public func apply(output: ImeOutput, to proxy: TextDocumentProxyControlling?) -> Bool {
         let result = output.result
         if let proxy {
+            var changed = false
             for commit in result.commits {
                 if isComposing {
                     proxy.setMarkedText(commit.text, selectedRange: NSRange(location: commit.text.utf16.count, length: 0))
@@ -224,6 +329,7 @@ public final class CoreInputAdapter {
                 } else if !commit.text.isEmpty {
                     proxy.insertText(commit.text)
                 }
+                changed = true
 
                 if commit.moveCaretBack > 0 {
                     proxy.adjustTextPosition(byCharacterOffset: -commit.moveCaretBack)
@@ -231,19 +337,26 @@ public final class CoreInputAdapter {
             }
 
             if let view = result.view, !view.text.isEmpty {
-                let selectedRange = Self.markedSelectedRange(for: view)
-                proxy.setMarkedText(view.text, selectedRange: selectedRange)
-                shownComposing = view.text
+                // 同じ表示のときは入力欄に書き直さない (CaretMoved などが選択位置・変換中の選択を乱さない)
+                if shownComposing != view.text || latestView != view {
+                    let selectedRange = Self.markedSelectedRange(for: view)
+                    proxy.setMarkedText(view.text, selectedRange: selectedRange)
+                    shownComposing = view.text
+                    changed = true
+                }
             } else if isComposing {
                 proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
                 proxy.unmarkText()
                 shownComposing = ""
+                changed = true
             }
-            // 確定がない純粋な未確定更新かつ文脈キャッシュがあるときは XPC を呼ばずに期待スナップショットを作る
-            if result.commits.isEmpty && hasCachedContext {
-                recordOwnComposingEditLocally()
-            } else {
-                recordOwnEdit(from: proxy)
+            if changed {
+                // 確定がない純粋な未確定更新かつ文脈キャッシュがあるときは XPC を呼ばずに期待スナップショットを作る
+                if result.commits.isEmpty && hasCachedContext {
+                    recordOwnComposingEditLocally()
+                } else {
+                    recordOwnEdit(from: proxy)
+                }
             }
         } else {
             shownComposing = result.view?.text ?? ""

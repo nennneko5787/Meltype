@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Meltype Contributors
 
+import CMeltypeBridge
 import Foundation
 
 private func appGroupContainerURL(_ identifier: String) -> URL? {
@@ -65,6 +66,7 @@ public final class CoreConfig: @unchecked Sendable {
 
     public init(directoryURL: URL) {
         self.directoryURL = directoryURL
+        ensureSettingsVersionIfNeeded()
     }
 
     /// フルアクセス状態に応じて App Groups またはアプリの Application Support 内の Meltype データフォルダを返す。
@@ -267,8 +269,27 @@ public final class CoreConfig: @unchecked Sendable {
         } else {
             dict = makeInitialConfig()
         }
+        if dict["SettingsVersion"] == nil, let version = coreSettingsVersion() ?? readSchemaDefaultVersion() {
+            dict["SettingsVersion"] = version
+        }
         dict[key] = value
+        return writeDictionaryLocked(dict)
+    }
 
+    /// config.json に SettingsVersion が無い旧い設定へ、今の版を書いておく。
+    /// 版が無いと Core が v1 の設定として移行し、iOS が書いた既定値 (Zenzai を OFF) を前の既定値へ変えてしまう。
+    private func ensureSettingsVersionIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              var dict = readDictionary(),
+              dict["SettingsVersion"] == nil,
+              let version = coreSettingsVersion() ?? readSchemaDefaultVersion() else { return }
+        dict["SettingsVersion"] = version
+        _ = writeDictionaryLocked(dict)
+    }
+
+    private func writeDictionaryLocked(_ dict: [String: Any]) -> Bool {
         guard let data = try? JSONSerialization.data(
             withJSONObject: dict,
             options: [.prettyPrinted, .sortedKeys]
@@ -288,9 +309,17 @@ public final class CoreConfig: @unchecked Sendable {
         return obj
     }
 
+    /// Core の SettingsVersion (config.json の形式の版)。Core を読み込めない (単体テストなど) ときは null。
+    private func coreSettingsVersion() -> Int? {
+        MeltypeCoreSession.prepareEnvironment(dataDirectoryURL: directoryURL)
+        guard MeltypeCoreSession.loadLibraryIfNeeded() else { return nil }
+        let version = cmeltype_settings_version()
+        return version > 0 ? Int(version) : nil
+    }
+
     private func makeInitialConfig() -> [String: Any] {
         var dict: [String: Any] = ["$schema": "./\(Self.schemaFileName)"]
-        if let version = readSchemaDefaultVersion() {
+        if let version = coreSettingsVersion() ?? readSchemaDefaultVersion() {
             dict["SettingsVersion"] = version
         }
         return dict

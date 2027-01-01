@@ -46,6 +46,23 @@ private final class ProcessRuntimeState: @unchecked Sendable {
         return loadLibraryLocked(explicitLibraryPath: explicitLibraryPath)
     }
 
+    /// Core の設定をライブラリより先に読むときに、NativeAOT が読み込む環境変数を先に用意する
+    /// (ライブラリを読み込んでからでは GC の設定が効かない)。
+    func prepareEnvironment(dataDirectoryURL: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        Self.prepareEnvironmentLocked(dataDirectoryURL)
+    }
+
+    private static func prepareEnvironmentLocked(_ dataDirectoryURL: URL) {
+        try? FileManager.default.createDirectory(at: dataDirectoryURL, withIntermediateDirectories: true)
+        setenv("MELTYPE_DATA_DIR", dataDirectoryURL.path, 1)
+        // Keyboard Extension のメモリ上限に収める。Workstation GC・省メモリ優先・ヒープ上限 40MB。
+        setenv("DOTNET_GCServer", "0", 0)
+        setenv("DOTNET_GCConserveMemory", "9", 0)
+        setenv("DOTNET_GCHeapHardLimit", "0x2800000", 0)
+    }
+
     func initializeIfNeeded(
         dataDirectoryURL: URL,
         dictionaryDirectoryURL: URL?,
@@ -58,12 +75,7 @@ private final class ProcessRuntimeState: @unchecked Sendable {
             return true
         }
 
-        try? FileManager.default.createDirectory(at: dataDirectoryURL, withIntermediateDirectories: true)
-        setenv("MELTYPE_DATA_DIR", dataDirectoryURL.path, 1)
-        // Keyboard Extension のメモリ上限に収める。Workstation GC・省メモリ優先・ヒープ上限 40MB。
-        setenv("DOTNET_GCServer", "0", 0)
-        setenv("DOTNET_GCConserveMemory", "9", 0)
-        setenv("DOTNET_GCHeapHardLimit", "0x2800000", 0)
+        Self.prepareEnvironmentLocked(dataDirectoryURL)
 
         guard loadLibraryLocked(explicitLibraryPath: explicitLibraryPath) else {
             return false
@@ -147,6 +159,11 @@ public final class MeltypeCoreSession {
     @discardableResult
     public static func loadLibraryIfNeeded(explicitLibraryPath: String? = nil) -> Bool {
         processState.loadLibraryIfNeeded(explicitLibraryPath: explicitLibraryPath)
+    }
+
+    /// 設定を Core のライブラリより先に読むとき (CoreConfig) に、ライブラリが読む環境変数を先に用意する。
+    public static func prepareEnvironment(dataDirectoryURL: URL) {
+        processState.prepareEnvironment(dataDirectoryURL: dataDirectoryURL)
     }
 
     /// プロセス内で一度だけ MELTYPE_DATA_DIR・辞書・Core ランタイムを初期化する。

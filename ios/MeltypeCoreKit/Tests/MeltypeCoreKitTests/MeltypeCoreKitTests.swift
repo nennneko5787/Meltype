@@ -12,6 +12,7 @@ private final class MockTextProxy: TextDocumentProxyControlling {
     var marked: String?
     var markedSelectedRange: NSRange = NSRange(location: 0, length: 0)
     var selection: String?
+    var markedCursorUTF16: Int?
     var beforeReadCount: Int = 0
     var afterReadCount: Int = 0
     var selectionReadCount: Int = 0
@@ -19,6 +20,11 @@ private final class MockTextProxy: TextDocumentProxyControlling {
     var documentContextBeforeInput: String? {
         beforeReadCount += 1
         if let marked {
+            if let offset = markedCursorUTF16 {
+                let text = marked as NSString
+                let clamped = min(max(0, offset), text.length)
+                return before + text.substring(to: clamped)
+            }
             return before + marked
         }
         return before
@@ -26,6 +32,11 @@ private final class MockTextProxy: TextDocumentProxyControlling {
 
     var documentContextAfterInput: String? {
         afterReadCount += 1
+        if let marked, let offset = markedCursorUTF16 {
+            let text = marked as NSString
+            let clamped = min(max(0, offset), text.length)
+            return text.substring(from: clamped) + after
+        }
         return after
     }
 
@@ -516,6 +527,88 @@ struct MeltypeCoreKitTests {
         let reloaded = CoreConfig(directoryURL: tempDir)
         #expect(reloaded.liveConversion == false)
         #expect(reloaded.fullWidthSpace == true)
+    }
+
+    @MainActor
+    @Test("CoreInputAdapter drops external composition and lets a tap select a clause")
+    func coreInputAdapterExternalCompositionAndClauseTap() throws {
+        let proxy = MockTextProxy()
+        proxy.before = "前文"
+        let adapter = CoreInputAdapter()
+        _ = adapter.fieldFacts(from: proxy)
+
+        let convertingJSON = """
+        {
+          "version": 1,
+          "state": { "languageMode": "Japanese" },
+          "result": {
+            "consumed": true,
+            "commits": [],
+            "view": {
+              "text": "今日は天気",
+              "converting": true,
+              "clauses": ["今日は", "天気"],
+              "selectedClause": 0,
+              "caretBack": 0,
+              "candidates": { "items": ["今日は", "きょうは"], "selected": 0 }
+            }
+          }
+        }
+        """
+        try adapter.apply(json: convertingJSON, to: proxy)
+        #expect(adapter.consumeOwnTextChange(from: proxy))
+        // 同じ自分の編集が textDidChange と selectionDidChange の両方に届いても自分の編集として扱う
+        #expect(adapter.consumeOwnTextChange(from: proxy))
+
+        // 入力欄のカーソルが変換中の文節の中を指すときは、その文節の番号を返す
+        proxy.markedCursorUTF16 = 4
+        #expect(!adapter.consumeOwnTextChange(from: proxy))
+        #expect(adapter.clauseIndexAtCaret(from: proxy) == 1)
+        proxy.markedCursorUTF16 = 1
+        #expect(adapter.clauseIndexAtCaret(from: proxy) == 0)
+        // selectedText があるときは、境界の位置でも選択している文節を選ぶ
+        proxy.markedCursorUTF16 = 3
+        proxy.selection = "天気"
+        #expect(adapter.clauseIndexAtCaret(from: proxy) == 1)
+
+        // アプリが入力欄を空にした (Discord のメッセージ送信など) ときは、古い未確定文字列を残さない
+        proxy.before = ""
+        proxy.marked = nil
+        proxy.after = ""
+        proxy.markedCursorUTF16 = nil
+        proxy.selection = nil
+        #expect(!adapter.consumeOwnTextChange(from: proxy))
+        adapter.finishComposingExternally(from: proxy)
+        #expect(!adapter.isComposing)
+        #expect(adapter.latestView == nil)
+        #expect(adapter.candidates.isEmpty)
+        #expect(adapter.consumeOwnTextChange(from: proxy))
+        let facts = adapter.fieldFacts(from: proxy)
+        #expect(facts.before == "")
+        #expect(!facts.composing)
+    }
+
+    @Test("CoreConfig stamps SettingsVersion before Core reads a fresh iOS config")
+    func coreConfigStampsSettingsVersion() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("meltype-config-version-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let schema = """
+        {"properties":{"SettingsVersion":{"default":20}}}
+        """
+        try schema.write(to: tempDir.appendingPathComponent("config.schema.json"), atomically: true, encoding: .utf8)
+        let oldConfig = """
+        {"$schema":"./config.schema.json","LiveConversion":true,"UseZenzai":false}
+        """
+        try oldConfig.write(to: tempDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        let config = CoreConfig(directoryURL: tempDir)
+        #expect(config.zenzaiEnabled == false)
+        let data = try Data(contentsOf: tempDir.appendingPathComponent("config.json"))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["SettingsVersion"] != nil)
+        #expect(object["UseZenzai"] as? Bool == false)
     }
 
     @Test("CoreConfig remembers the active saved theme id")

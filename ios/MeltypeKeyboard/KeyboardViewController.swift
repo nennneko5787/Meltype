@@ -195,6 +195,16 @@ final class KeyboardPresentationModel: ObservableObject {
             currentLayout = originLetterLayout
         }
 
+        if !entered && adapter.isComposing {
+            handleExternalComposingChange()
+            let nextEnter = adapter.isComposing ? "確定" : cachedReturnKeyLabel
+            if enterLabel != nextEnter {
+                enterLabel = nextEnter
+            }
+            applyAutoCapitalizationIfNeeded()
+            return
+        }
+
         guard let session else {
             applyAutoCapitalizationIfNeeded()
             return
@@ -209,6 +219,38 @@ final class KeyboardPresentationModel: ObservableObject {
             sendToCore(session: session, eventJSON: alphaEvent)
         }
         applyAutoCapitalizationIfNeeded()
+    }
+
+    /// 入力欄のタップ・選択の移動・アプリによる消去で、未確定の表示が外から変わったとき。
+    /// 変換中の未確定文字列の中の文節なら、その文節を選ぶ。それ以外は未確定の内容を表示のまま確定して、
+    /// 入力欄に古い未確定文字列を書き戻さない (アプリが入力欄を空にしたときは、捨てる)。
+    private func handleExternalComposingChange() {
+        if let target = adapter.clauseIndexAtCaret(from: proxyWrapper) {
+            let current = adapter.latestView?.selectedClause ?? 0
+            adapter.restoreCompositionContext()
+            guard target != current, let session else { return }
+            let vk = target > current ? ImeEventFactory.vkRight : ImeEventFactory.vkLeft
+            for _ in 0..<abs(target - current) {
+                let event = ImeEventFactory.virtualKey(vk, shift: false, field: currentFacts())
+                _ = sendToCore(session: session, eventJSON: event)
+                if coreError { return }
+                sendKeyRelease(session: session, vk: vk)
+                if coreError { return }
+            }
+            return
+        }
+        let readable = !fieldPolicy.isPassword
+        let before = readable ? proxyWrapper?.documentContextBeforeInput : nil
+        let after = readable ? proxyWrapper?.documentContextAfterInput : nil
+        let cleared = readable && (before?.isEmpty == true) && (after?.isEmpty ?? true)
+        if !cleared {
+            proxyWrapper?.unmarkText()
+        }
+        adapter.finishComposingExternally(from: proxyWrapper)
+        if let session {
+            let event = ImeEventFactory.committedByApp(field: currentFacts(), focusLeft: false)
+            _ = sendToCore(session: session, eventJSON: event)
+        }
     }
 
     func handleDisappear() {
@@ -693,6 +735,11 @@ public final class KeyboardViewController: UIInputViewController {
 
     override public func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        model.refreshFieldTraitsAndFocus(entered: false)
+    }
+
+    override public func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
         model.refreshFieldTraitsAndFocus(entered: false)
     }
 }

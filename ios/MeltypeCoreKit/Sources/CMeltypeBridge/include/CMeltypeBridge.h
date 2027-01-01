@@ -37,6 +37,8 @@ void cmeltype_free(void* ptr);
 void cmeltype_shutdown(void);
 uint8_t* cmeltype_data_directory(void);
 uint8_t* cmeltype_version(void);
+/// config.json の形式の版 (meltype_settings_version)。分からなければ 0。
+int32_t cmeltype_settings_version(void);
 uint8_t* cmeltype_typed_reading(const uint8_t* data_directory, const uint8_t* input);
 uint8_t* cmeltype_user_dictionary(const uint8_t* data_directory, const uint8_t* request);
 
