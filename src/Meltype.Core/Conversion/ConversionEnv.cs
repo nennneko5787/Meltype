@@ -85,4 +85,7 @@ internal record ConversionSources
 
     /// <summary>ユーザーが英字 / かなに直した語の学習。</summary>
     public LanguageMemory? Languages { get; init; }
+
+    /// <summary>iOS の辞書 (UILexicon) の語を候補に足す。null なら足さない。</summary>
+    public SupplementaryLexicon? Supplementary { get; init; }
 }

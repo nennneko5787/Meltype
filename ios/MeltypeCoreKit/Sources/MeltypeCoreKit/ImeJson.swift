@@ -39,6 +39,8 @@ public struct ImeView: Decodable, Sendable, Equatable {
     public let selectedClause: Int
     /// 変換中の文字の中のカーソルを、末尾から何文字 (UTF-16) 前に置くか。
     public let caretBack: Int
+    /// 打ったキー (打ったローマ字。確定する形と違うときだけ入る)。
+    public let typedKeys: String?
     public let candidates: ImeCandidates?
 }
 

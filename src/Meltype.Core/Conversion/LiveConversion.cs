@@ -82,7 +82,8 @@ internal static class LiveConversion
         if (HasKana(clause.Reading) && !HasLatinLetter(clause.Reading) && HasLatinLetter(text) &&
             clause is not Clause.Japanese { UserWord: true })
         {
-            return new TypingClause.Converted(clause.Reading, null, WithoutLetters(clause, text));
+            // 英字の候補 (iPhone) は表示をかな (アイフォン) にしても候補の一覧に残す (入力中の候補に出す)
+            return new TypingClause.Converted(clause.Reading, null, WithoutLetters(clause, text)) { Clause = clause as Clause.Japanese };
         }
         return new TypingClause.Converted(clause.Reading, clause.Engine, text) { Clause = clause as Clause.Japanese };
     }

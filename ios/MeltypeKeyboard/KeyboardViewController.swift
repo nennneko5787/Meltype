@@ -52,6 +52,7 @@ private final class UITextDocumentProxyWrapper: TextDocumentProxyControlling {
 final class CandidateBarState: ObservableObject {
     @Published var candidates: [CandidateChoice] = []
     @Published var selectedIndex: Int?
+    @Published var typedKeys: String = ""
     @Published var isJapaneseMode: Bool = true
 }
 
@@ -93,6 +94,7 @@ final class KeyboardPresentationModel: ObservableObject {
         adapter.clear()
         candidateBar.candidates = []
         candidateBar.selectedIndex = nil
+        candidateBar.typedKeys = ""
 
         let hasFullAccess = controller.hasFullAccess
         self.cachedHasFullAccess = hasFullAccess
@@ -278,6 +280,14 @@ final class KeyboardPresentationModel: ObservableObject {
         adapter.clear()
         candidateBar.candidates = []
         candidateBar.selectedIndex = nil
+        candidateBar.typedKeys = ""
+    }
+
+    /// iOS の辞書 (UILexicon: よく使う項目の置換・連絡先の名前・共通の語) を Core に渡す。
+    /// 変換候補に足すだけで、端末の外には出さない。
+    func updateSupplementaryLexicon(_ entries: [SupplementaryLexiconEntry]) {
+        guard session != nil else { return }
+        MeltypeCoreSession.setSupplementaryLexicon(entries)
     }
 
     func handleMemoryWarning() {
@@ -360,9 +370,9 @@ final class KeyboardPresentationModel: ObservableObject {
         triggerHapticIfEnabled()
         if adapter.isComposing, let session {
             let vk = steps > 0 ? ImeEventFactory.vkRight : ImeEventFactory.vkLeft
-            let shift = adapter.latestView?.converting == true
+            // 入力中でも Shift + ←→ (文節の区切りを伸縮し、入力中なら文節に分けてから伸縮する) を送る
             for _ in 0..<abs(steps) {
-                let event = ImeEventFactory.virtualKey(vk, shift: shift, field: currentFacts())
+                let event = ImeEventFactory.virtualKey(vk, shift: true, field: currentFacts())
                 _ = sendToCore(session: session, eventJSON: event)
                 if coreError { return }
                 sendKeyRelease(session: session, vk: vk)
@@ -502,6 +512,9 @@ final class KeyboardPresentationModel: ObservableObject {
             }
             if candidateBar.selectedIndex != adapter.selectedCandidateIndex {
                 candidateBar.selectedIndex = adapter.selectedCandidateIndex
+            }
+            if candidateBar.typedKeys != adapter.typedKeys {
+                candidateBar.typedKeys = adapter.typedKeys
             }
             if candidateBar.isJapaneseMode != adapter.isJapanese {
                 candidateBar.isJapaneseMode = adapter.isJapanese
@@ -645,6 +658,7 @@ public final class KeyboardViewController: UIInputViewController {
     private let model = KeyboardPresentationModel()
     private var hostingController: UIHostingController<KeyboardRootView>?
     private var heightConstraint: NSLayoutConstraint?
+    private var isRequestingSupplementaryLexicon = false
 
     override public func viewDidLoad() {
         super.viewDidLoad()
@@ -681,6 +695,24 @@ public final class KeyboardViewController: UIInputViewController {
         updateHeightConstraint(for: view.bounds.size)
         updatePadLayoutFlags(for: view.bounds.size)
         model.refreshFieldTraitsAndFocus(entered: true)
+        loadSupplementaryLexicon()
+    }
+
+    /// iOS の辞書 (よく使う項目の置換・連絡先の名前・共通の語) を読み、Core の候補に足す。
+    private func loadSupplementaryLexicon() {
+        guard !isRequestingSupplementaryLexicon else { return }
+        isRequestingSupplementaryLexicon = true
+        requestSupplementaryLexicon { [weak self] lexicon in
+            let entries = lexicon.entries.compactMap { entry -> SupplementaryLexiconEntry? in
+                let text = entry.documentText
+                guard !text.isEmpty else { return nil }
+                return SupplementaryLexiconEntry(input: entry.userInput, text: text)
+            }
+            Task { @MainActor [weak self] in
+                self?.isRequestingSupplementaryLexicon = false
+                self?.model.updateSupplementaryLexicon(entries)
+            }
+        }
     }
 
     override public func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -852,6 +884,7 @@ private struct CandidateBarView: View {
             theme: theme,
             candidates: state.candidates,
             selectedIndex: state.selectedIndex,
+            typedKeys: state.typedKeys,
             isJapaneseMode: state.isJapaneseMode,
             isPadStyle: isPadStyle,
             isExpanded: isExpanded,

@@ -55,6 +55,22 @@ public static class RuntimeTests
     }
 
     [Fact]
+    public static void SupplementaryLexicon_IsReplacedFromJSON()
+    {
+        using var directory = new TempDirectory();
+        using var runtime = new MeltypeRuntime(directory.Path);
+        runtime.SetSupplementaryLexicon("""
+            {"entries":[{"input":"omw","text":"On my way!"},{"input":"zof","text":"Zofiak"},{"input":"Zof","text":"Zofiak"}]}
+            """);
+        Assert.Equal(["On my way!"], runtime.Supplementary.Lookup("omw"));
+        Assert.Equal(["Zofiak"], runtime.Supplementary.Lookup("zof"));
+        Assert.Equal(["Zofiak"], runtime.Supplementary.Lookup("ZOF"));
+        runtime.SetSupplementaryLexicon("""{"entries":[{"input":"hello","text":"ハロー"}]}""");
+        Assert.Equal([], runtime.Supplementary.Lookup("omw"));
+        Assert.Equal(["ハロー"], runtime.Supplementary.Lookup("hel"));
+    }
+
+    [Fact]
     public static void UserDictionary_PlistIsReadForTheNextSession()
     {
         // dictionaries/ に置いた macOS の「ユーザ辞書」の .plist は、次に作る入力欄から使う (#40)。Windows でも同じ

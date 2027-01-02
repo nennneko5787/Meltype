@@ -262,6 +262,23 @@ public static unsafe class Exports
     public static int SettingsVersion() => Config.Settings.CurrentVersion;
 
     /// <summary>
+    /// iOS の辞書 (UILexicon) の語を JSON で受け取って候補に足す (<see cref="Ime.MeltypeRuntime.SetSupplementaryLexicon"/>)。
+    /// 送られるたびに置き換える。失敗しても入力は止めない (ログに残す)。
+    /// </summary>
+    [UnmanagedCallersOnly(EntryPoint = "meltype_set_supplementary_lexicon")]
+    public static void SetSupplementaryLexicon(byte* json)
+    {
+        try
+        {
+            Runtime.SetSupplementaryLexicon(FromUtf8(json) ?? "");
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Error($"iOS の辞書を候補に登録できませんでした: {ex}");
+        }
+    }
+
+    /// <summary>
     /// Android の設定画面のユーザー辞書の登録で打った読みを、ひらがなにする (設定アプリと同じ <see cref="TypedReading"/>。kigoutou → きごうとう)。
     /// dataDirectory の dictionaries/romaji.txt (ユーザーのローマ字の表) も使う。英字が無ければ前後の空白を除いただけで返す。
     /// meltype_free で解放する。変換できなければ NULL。

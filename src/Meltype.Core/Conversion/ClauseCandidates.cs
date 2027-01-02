@@ -85,10 +85,30 @@ internal static class ClauseCandidates
             if (IsAsciiLetters(raw) && EnglishSplit(env, raw) is { } split && !built.Contains(split)) built.Add(split);
             // /// で打った … を中点に戻した形 (それで・・・)
             if (built.Count > 0 && KeyReader.SlashesAsDots(built[0], raw) is { } dots && !built.Contains(dots)) built.Add(dots);
+            // iOS の辞書に登録した置換 (よく使う項目) は、打った英字と読んだ語の両方から引く
+            foreach (var extra in Supplementary(env, raw)) if (!built.Contains(extra)) built.Add(extra);
             if (!built.Contains(raw)) built.Add(raw);
             if (TextChars.ToFullWidth(raw) is var full && !built.Contains(full)) built.Add(full);
         }
         return clause with { Built = built };
+    }
+
+    /// <summary>iOS の辞書 (UILexicon) の語のうち、typed (読み・打った英字・表示) と前方一致する候補。</summary>
+    internal static IReadOnlyList<string> Supplementary(ConversionEnv env, string typed) =>
+        env.Sources.Supplementary?.Lookup(typed) ?? [];
+
+    /// <summary>英単語 raw のカタカナ表記 (export → エクスポート) と、その半角カタカナ (ｴｸｽﾎﾟｰﾄ)。無ければ空。</summary>
+    internal static List<string> KatakanaSpellings(ConversionEnv env, string raw)
+    {
+        var forms = new List<string>();
+        foreach (var katakana in env.Sources.Candidates?.KatakanaSpellings(raw.ToLowerInvariant()) ?? [])
+        {
+            // 全角のカタカナ表記を最後にする (半角はその前)
+            var half = KanaChars.ToHalfWidthKatakana(katakana);
+            if (half != katakana && !forms.Contains(half)) forms.Add(half);
+            if (!forms.Contains(katakana)) forms.Add(katakana);
+        }
+        return forms;
     }
 
     /// <summary>raw に打ったままの記号 (半角の !〜~) があるか。</summary>
@@ -155,7 +175,7 @@ internal static class ClauseCandidates
     {
         var katakana = KanaChars.ToKatakana(reading);
         return DistinctShown(env, reading, english: false, [inContext, .. env.Sources.UserDictionary?.Lookup(reading) ?? [], standalone, .. env.Sources.Candidates?.LookupWords(reading) ?? [],
-            reading, katakana, KanaChars.ToHalfWidthKatakana(katakana),
+            reading, .. Supplementary(env, reading), katakana, KanaChars.ToHalfWidthKatakana(katakana),
             // 英語の綴り (でぷろい → deploy) は、日本語の候補の順を変えないように後ろに出す
             .. env.Sources.Candidates?.EnglishSpellings(katakana) ?? [], .. EmojiBlock(env, reading)]);
     }
@@ -235,7 +255,7 @@ internal static class ClauseCandidates
         var capitalized = raw.Length > 0 ? char.ToUpperInvariant(raw[0]) + raw[1..] : raw;
         // 短縮語をひらいて見せたときは、ほかのひらいた形も打ったままの短縮語より前に出す
         var expanded = EnglishAbbreviations.Expand(raw) is var forms && forms.Contains(shown) ? forms : [];
-        return Distinct([shown, .. expanded, raw, canonical, capitalized, raw.ToUpperInvariant(), TextChars.ToFullWidth(raw)]);
+        return Distinct([shown, .. Supplementary(env, raw), .. Supplementary(env, shown), .. expanded, raw, canonical, capitalized, raw.ToUpperInvariant(), TextChars.ToFullWidth(raw)]);
     }
 
     public static string? Form(Clause clause, DisplayMode mode)

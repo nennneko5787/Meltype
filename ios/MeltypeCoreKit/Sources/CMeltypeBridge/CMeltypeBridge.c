@@ -18,6 +18,7 @@ typedef void (*fn_shutdown_t)(void);
 typedef uint8_t* (*fn_data_directory_t)(void);
 typedef uint8_t* (*fn_version_t)(void);
 typedef int32_t (*fn_settings_version_t)(void);
+typedef void (*fn_set_supplementary_lexicon_t)(const uint8_t*);
 typedef uint8_t* (*fn_typed_reading_t)(const uint8_t*, const uint8_t*);
 typedef uint8_t* (*fn_user_dictionary_t)(const uint8_t*, const uint8_t*);
 
@@ -34,6 +35,7 @@ static struct {
     fn_data_directory_t data_directory;
     fn_version_t version;
     fn_settings_version_t settings_version;
+    fn_set_supplementary_lexicon_t set_supplementary_lexicon;
     fn_typed_reading_t typed_reading;
     fn_user_dictionary_t user_dictionary;
 } g_api = {0};
@@ -70,6 +72,7 @@ static bool resolve_from(void* handle, const char* source) {
     g_api.data_directory = (fn_data_directory_t)dlsym(handle, "meltype_data_directory");
     g_api.version = (fn_version_t)dlsym(handle, "meltype_version");
     g_api.settings_version = (fn_settings_version_t)dlsym(handle, "meltype_settings_version");
+    g_api.set_supplementary_lexicon = (fn_set_supplementary_lexicon_t)dlsym(handle, "meltype_set_supplementary_lexicon");
     g_api.typed_reading = (fn_typed_reading_t)dlsym(handle, "meltype_typed_reading");
     g_api.user_dictionary = (fn_user_dictionary_t)dlsym(handle, "meltype_user_dictionary");
     g_api.loaded = true;
@@ -160,6 +163,10 @@ uint8_t* cmeltype_version(void) {
 
 int32_t cmeltype_settings_version(void) {
     return g_api.loaded && g_api.settings_version ? g_api.settings_version() : 0;
+}
+
+void cmeltype_set_supplementary_lexicon(const uint8_t* json) {
+    if (g_api.loaded && g_api.set_supplementary_lexicon) g_api.set_supplementary_lexicon(json);
 }
 
 uint8_t* cmeltype_typed_reading(const uint8_t* data_directory, const uint8_t* input) {

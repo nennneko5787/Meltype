@@ -52,6 +52,9 @@ public final class CoreInputAdapter {
     /// 直近の変換ビュー。
     public private(set) var latestView: ImeView?
 
+    /// 打ったローマ字 (候補バーの左に出す)。打ったキーが表示と同じ・変換していないときは空。
+    public private(set) var typedKeys: String = ""
+
     /// 候補バーに表示する候補一覧。
     public private(set) var candidates: [CandidateChoice] = []
 
@@ -80,6 +83,7 @@ public final class CoreInputAdapter {
     public func clear() {
         shownComposing = ""
         latestView = nil
+        typedKeys = ""
         candidates = []
         selectedCandidateIndex = nil
         expectedSnapshots.removeAll()
@@ -395,6 +399,7 @@ public final class CoreInputAdapter {
         }
 
         latestView = (result.view?.text.isEmpty == false) ? result.view : nil
+        typedKeys = latestView?.typedKeys ?? ""
         isJapanese = (output.state.languageMode == .japanese)
         refreshCandidates()
         return result.consumed

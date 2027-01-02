@@ -57,8 +57,8 @@ internal static class EngineClauses
                 var kana = typed.KanaForSegment(segments, s);
                 var reading = ClauseCandidates.EnglishReading(env, segment.Raw, kana);
                 List<string> romaji = reading is null ? [] : ClauseCandidates.JapaneseCandidates(env, reading, null, Before(), use);
-                // カタカナ表記 (export → エクスポート) は候補の最後。英字・ローマ字として読んだ候補の順は変えず、選んだときだけカタカナにする
-                var katakana = (env.Sources.Candidates?.KatakanaSpellings(segment.Raw.ToLowerInvariant()) ?? []).Where(k => !romaji.Contains(k)).ToList();
+                // カタカナ表記 (export → エクスポート) と半角カタカナは候補の最後。英字・ローマ字として読んだ候補の順は変えず、選んだときだけカタカナにする
+                var katakana = ClauseCandidates.KatakanaSpellings(env, segment.Raw).Where(k => !romaji.Contains(k)).ToList();
                 // カタカナ表記を選んでも、英語の綴りは日本語の読みでないので、その語を日本語として覚えない (覚えると次から export が えxぽrt になる)
                 Add(new Clause.English(segment.Raw, preferJapanese && romaji.Count > 0
                     ? ClauseCandidates.Distinct([.. romaji, .. english, .. katakana])

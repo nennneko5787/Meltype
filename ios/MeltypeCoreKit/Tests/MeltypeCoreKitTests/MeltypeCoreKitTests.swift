@@ -407,6 +407,7 @@ struct MeltypeCoreKitTests {
               "clauses": ["今日は", "天気"],
               "selectedClause": 1,
               "caretBack": 0,
+              "typedKeys": "kyouhatenki",
               "candidates": {
                 "items": ["天気", "転機"],
                 "selected": 0
@@ -420,6 +421,7 @@ struct MeltypeCoreKitTests {
         #expect(proxy.marked == nil)
         #expect(proxy.before == "先頭:今日は天気")
         #expect(adapter.shownComposing == "今日は天気")
+        #expect(adapter.typedKeys == "kyouhatenki")
         #expect(adapter.candidates.map(\.label) == ["天気", "転機"])
         #expect(adapter.selectedCandidateIndex == 0)
 
@@ -444,6 +446,7 @@ struct MeltypeCoreKitTests {
         #expect(proxy.marked == nil)
         #expect(proxy.before == "先頭:今日は天気")
         #expect(!adapter.isComposing)
+        #expect(adapter.typedKeys == "")
         // 自分の編集直後に非同期で届く textDidChange は自分の編集として吸収する
         #expect(adapter.consumeOwnTextChange(from: proxy))
         // ユーザーが外部タップでカーソルを動かした場合は false (CaretMoved を送るべき)

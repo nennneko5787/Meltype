@@ -212,10 +212,15 @@ internal static class Sentences
         var reading = ClauseCandidates.RomajiReading(env, raw);
         List<string> romaji = reading is null ? [] : ClauseCandidates.JapaneseCandidates(env, reading, null, EngineClauses.SegmentBefore(env, ""), ConversionUse.Sentence);
         var english = ClauseCandidates.EnglishCandidates(env, raw, TypedEnglish.Word(raw, env.TypedEnglish));
-        return new Clause.English(raw, preferJapanese ? ClauseCandidates.Distinct([.. romaji, .. english]) : ClauseCandidates.Distinct([.. english, .. romaji]))
+        // 英単語のカタカナ表記 (export → エクスポート) と半角カタカナも候補に足す
+        var katakana = ClauseCandidates.KatakanaSpellings(env, raw).Where(k => !romaji.Contains(k)).ToList();
+        return new Clause.English(raw, preferJapanese && romaji.Count > 0
+            ? ClauseCandidates.Distinct([.. romaji, .. english, .. katakana])
+            : ClauseCandidates.Distinct([.. english, .. romaji, .. katakana]))
         {
             Raw = raw,
             RomajiKana = reading,
+            NotLearned = [.. katakana],
         };
     }
 

@@ -13,6 +13,7 @@ public struct CandidateBarRepresentable: UIViewRepresentable {
     public let theme: KeyboardTheme
     public let candidates: [CandidateChoice]
     public let selectedIndex: Int?
+    public let typedKeys: String
     public let isJapaneseMode: Bool
     public let isPadStyle: Bool
     public let isExpanded: Bool
@@ -23,6 +24,7 @@ public struct CandidateBarRepresentable: UIViewRepresentable {
         theme: KeyboardTheme,
         candidates: [CandidateChoice],
         selectedIndex: Int?,
+        typedKeys: String = "",
         isJapaneseMode: Bool,
         isPadStyle: Bool,
         isExpanded: Bool,
@@ -32,6 +34,7 @@ public struct CandidateBarRepresentable: UIViewRepresentable {
         self.theme = theme
         self.candidates = candidates
         self.selectedIndex = selectedIndex
+        self.typedKeys = typedKeys
         self.isJapaneseMode = isJapaneseMode
         self.isPadStyle = isPadStyle
         self.isExpanded = isExpanded
@@ -47,6 +50,7 @@ public struct CandidateBarRepresentable: UIViewRepresentable {
             theme: theme,
             candidates: candidates,
             selectedIndex: selectedIndex,
+            typedKeys: typedKeys,
             isJapaneseMode: isJapaneseMode,
             isPadStyle: isPadStyle,
             isExpanded: isExpanded
@@ -62,6 +66,7 @@ public struct CandidateBarRepresentable: UIViewRepresentable {
             theme: theme,
             candidates: candidates,
             selectedIndex: selectedIndex,
+            typedKeys: typedKeys,
             isJapaneseMode: isJapaneseMode,
             isPadStyle: isPadStyle,
             isExpanded: isExpanded
@@ -82,6 +87,7 @@ private final class CandidateBarUIView: UIView {
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
     private let emptyLabel = UILabel()
+    private let typedLabel = UILabel()
     private let expandButton = UIButton(type: .custom)
 
     private var controls: [CandidateChoiceControl] = []
@@ -94,6 +100,9 @@ private final class CandidateBarUIView: UIView {
     private var expandWidthConstraint: NSLayoutConstraint?
     private var scrollTrailingToExpand: NSLayoutConstraint?
     private var scrollTrailingToSelf: NSLayoutConstraint?
+    private var scrollLeadingToTyped: NSLayoutConstraint?
+    private var scrollLeadingToSelf: NSLayoutConstraint?
+    private var typedWidthLimit: NSLayoutConstraint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -121,10 +130,21 @@ private final class CandidateBarUIView: UIView {
 
         emptyLabel.numberOfLines = 1
 
+        // 打ったローマ字 (konnnichiha) を候補の左に出す。長いときは末尾を残す (今打っている所が見える)
+        typedLabel.numberOfLines = 1
+        typedLabel.lineBreakMode = .byTruncatingHead
+        typedLabel.textAlignment = .left
+        typedLabel.isAccessibilityElement = false
+        typedLabel.setContentHuggingPriority(.required, for: .horizontal)
+        typedLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        typedLabel.isHidden = true
+        typedLabel.translatesAutoresizingMaskIntoConstraints = false
+
         expandButton.backgroundColor = .clear
         expandButton.addTarget(self, action: #selector(expandTapped), for: .touchUpInside)
         expandButton.translatesAutoresizingMaskIntoConstraints = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(typedLabel)
         addSubview(scrollView)
         addSubview(expandButton)
 
@@ -132,11 +152,20 @@ private final class CandidateBarUIView: UIView {
         let height = expandButton.heightAnchor.constraint(equalToConstant: 32)
         let trailingToExpand = scrollView.trailingAnchor.constraint(equalTo: expandButton.leadingAnchor, constant: -2)
         let trailingToSelf = scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
+        let leadingToTyped = scrollView.leadingAnchor.constraint(equalTo: typedLabel.trailingAnchor, constant: 6)
+        let leadingToSelf = scrollView.leadingAnchor.constraint(equalTo: leadingAnchor)
+        let typedLimit = typedLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 112)
+        typedLimit.priority = .required - 1
         expandWidthConstraint = width
         scrollTrailingToExpand = trailingToExpand
         scrollTrailingToSelf = trailingToSelf
+        scrollLeadingToTyped = leadingToTyped
+        scrollLeadingToSelf = leadingToSelf
+        typedWidthLimit = typedLimit
         NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            typedLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            typedLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            typedLimit,
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             expandButton.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -144,6 +173,7 @@ private final class CandidateBarUIView: UIView {
             width,
             height,
             trailingToSelf,
+            leadingToSelf,
         ])
     }
 
@@ -156,6 +186,7 @@ private final class CandidateBarUIView: UIView {
         theme: KeyboardTheme,
         candidates: [CandidateChoice],
         selectedIndex: Int?,
+        typedKeys: String,
         isJapaneseMode: Bool,
         isPadStyle: Bool,
         isExpanded: Bool
@@ -203,6 +234,22 @@ private final class CandidateBarUIView: UIView {
         emptyLabel.text = isJapaneseMode ? "あ  Meltype" : "A  Meltype"
         emptyLabel.font = .systemFont(ofSize: isPadStyle ? 13 : 12, weight: .regular)
         emptyLabel.textColor = theme.secondaryCandidateTextColor.uiColor
+
+        let showsTypedKeys = !typedKeys.isEmpty
+        typedLabel.text = typedKeys
+        typedLabel.font = .systemFont(ofSize: isPadStyle ? 15 : 13, weight: .regular)
+        typedLabel.textColor = theme.secondaryCandidateTextColor.uiColor
+        typedWidthLimit?.constant = isPadStyle ? 180 : 112
+        if typedLabel.isHidden == showsTypedKeys {
+            scrollLeadingToTyped?.isActive = false
+            scrollLeadingToSelf?.isActive = false
+            typedLabel.isHidden = !showsTypedKeys
+            if showsTypedKeys {
+                scrollLeadingToTyped?.isActive = true
+            } else {
+                scrollLeadingToSelf?.isActive = true
+            }
+        }
 
         let showsExpand = candidates.count > 3 || isExpanded
         expandButton.isHidden = !showsExpand

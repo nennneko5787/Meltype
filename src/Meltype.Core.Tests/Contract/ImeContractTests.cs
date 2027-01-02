@@ -992,6 +992,99 @@ public static class ImeContractTests
         Assert.True(Candidates(moved).Take(candidates.Count - 1).SequenceEqual(candidates.Skip(1)), front.Trace);
     }
 
+    /// <summary>入力中の文節の候補に、全角・半角カタカナと英字表記 (打った英字・英訳) も出す。</summary>
+    [Fact]
+    public static void TypingCandidates_IncludeKatakanaAndEnglishForms()
+    {
+        Front Open()
+        {
+            var front = new Front
+            {
+                ShowTypingCandidates = true,
+                LateResults = true,
+                Converter = new TypingFormsConverter(),
+                Services = new CompositionServices
+                {
+                    Candidates = CandidateDictionary.Load(null),
+                    Translations = TranslationDictionary.Load(),
+                },
+            };
+            front.Settings.LiveConversion = true;
+            front.Settings.PredictiveCandidates = false;
+            return front;
+        }
+
+        var japaneseFront = Open();
+        var japaneseCandidates = Candidates(japaneseFront.Type("kyou")[^1]);
+        Assert.True(japaneseCandidates.Contains("キョウ") && japaneseCandidates.Contains("ｷｮｳ") && japaneseCandidates.Contains("kyou") && japaneseCandidates.Contains("ｋｙｏｕ"),
+            string.Join(",", japaneseCandidates) + "\n" + japaneseFront.Trace);
+        Assert.True(japaneseCandidates.Contains("today"), "英訳も出す: " + string.Join(",", japaneseCandidates) + "\n" + japaneseFront.Trace);
+
+        // 英字の変換結果をかなにして見せる語 (iPhone → アイフォン) も、英字の候補を残す
+        var replacedFront = Open();
+        var replaced = replacedFront.Type("aifon")[^1];
+        Assert.Equal("アイフォン", View(replaced).GetProperty("text").GetString(), replacedFront.Trace);
+        var replacedCandidates = Candidates(replaced);
+        Assert.True(replacedCandidates.Contains("アイフォン") && replacedCandidates.Contains("iPhone") && replacedCandidates.Contains("ｱｲﾌｫﾝ")
+            && replacedCandidates.Contains("aifon") && replacedCandidates.Contains("ａｉｆｏｎ"), string.Join(",", replacedCandidates) + "\n" + replacedFront.Trace);
+
+        // 英語と判定した語の間も、カタカナ (全角・半角) と英語表記を候補に出す (apple → アップル・ｱｯﾌﾟﾙ)
+        var englishFront = Open();
+        var english = englishFront.Type("apple")[^1];
+        Assert.Equal("apple", View(english).GetProperty("text").GetString(), englishFront.Trace);
+        var englishCandidates = Candidates(english);
+        Assert.True(englishCandidates.Contains("apple") && englishCandidates.Contains("アップル") && englishCandidates.Contains("ｱｯﾌﾟﾙ"),
+            string.Join(",", englishCandidates) + "\n" + englishFront.Trace);
+    }
+
+    /// <summary>iOS の辞書 (UILexicon) の語を、打った英字・読みと前方一致させて候補に出す。</summary>
+    [Fact]
+    public static void TypingCandidates_IncludeIOSLexiconEntries()
+    {
+        var lexicon = new SupplementaryLexicon();
+        lexicon.Replace([
+            new("kyou", "きょうの英字"),
+            new("きょう", "今日カスタム"),
+            new("apple", "アップル社"),
+            new("applesauce", "Applesauce Recipe"),
+        ]);
+        Front Open()
+        {
+            var front = new Front
+            {
+                ShowTypingCandidates = true,
+                LateResults = true,
+                Converter = new TypingFormsConverter(),
+                Services = new CompositionServices
+                {
+                    Candidates = CandidateDictionary.Load(null),
+                    Translations = TranslationDictionary.Load(),
+                    Supplementary = lexicon,
+                },
+            };
+            front.Settings.LiveConversion = true;
+            front.Settings.PredictiveCandidates = false;
+            return front;
+        }
+
+        var japaneseFront = Open();
+        var japanese = Candidates(japaneseFront.Type("kyou")[^1]);
+        Assert.True(japanese.Contains("きょうの英字") && japanese.Contains("今日カスタム"), string.Join(",", japanese) + "\n" + japaneseFront.Trace);
+        var englishFront = Open();
+        var english = Candidates(englishFront.Type("apple")[^1]);
+        Assert.True(english.Contains("アップル社") && english.Contains("Applesauce Recipe"), string.Join(",", english) + "\n" + englishFront.Trace);
+    }
+
+    private sealed class TypingFormsConverter : SyncConverter
+    {
+        public override IReadOnlyList<ConversionClause>? Convert(string hiragana, string? before) => hiragana switch
+        {
+            "きょう" => [new("きょう", "今日") { Candidates = ["今日", "鏡"] }],
+            "あいふぉん" => [new("あいふぉん", "iPhone") { Candidates = ["iPhone", "アイフォン"] }],
+            _ => null,
+        };
+    }
+
     [Fact]
     public static void TypingCandidates_DefaultFrontStillGetsOnlyPredictions()
     {

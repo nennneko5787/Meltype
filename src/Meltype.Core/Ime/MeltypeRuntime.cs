@@ -13,6 +13,7 @@ using Meltype.Input;
 using Meltype.Learning;
 using Meltype.Libraries.Chars;
 using Meltype.Conversion.Utility.NowPlaying;
+using System.Text.Json;
 
 namespace Meltype.Ime;
 
@@ -69,6 +70,7 @@ public sealed class MeltypeRuntime : IDisposable
         _ = Settings.Current;
         Detector = CompositionDetector.CreateDefault(_userDirectory, Settings.Current.RomajiTable);
         Learning = new LearningData(dataDirectory, saves);
+        var supplementary = Supplementary;
         _shared = new CompositionServices
         {
             Candidates = CandidateDictionary.Load(_userDirectory),
@@ -81,6 +83,7 @@ public sealed class MeltypeRuntime : IDisposable
             Lexicon = JapaneseLexicon.Load(Detector.Romaji),
             TranslationHistory = Learning.Translations,
             UtilityFormats = Learning.UtilityFormats,
+            Supplementary = supplementary,
         };
         Connect(Detector, _shared);
         // dictionaries/ に置いた macOS の「ユーザ辞書」の .plist も読む (#40)
@@ -120,6 +123,23 @@ public sealed class MeltypeRuntime : IDisposable
     /// 入力欄の本体 (<see cref="Ime.ImeHost"/>) と同じスレッドからだけ使う (Windows は UI スレッド。排他しない)。
     /// </summary>
     public UserDictionary UserDictionary { get; }
+
+    /// <summary>iOS の辞書 (UILexicon) の語 (変換候補に足す)。入力欄の本体は同じものを読む。</summary>
+    internal SupplementaryLexicon Supplementary { get; } = new();
+
+    /// <summary>iOS の辞書 (UILexicon) の語を JSON (<see cref="SupplementaryLexiconJsonContext"/>) で受け取って置き換える。</summary>
+    public void SetSupplementaryLexicon(string json)
+    {
+        try
+        {
+            var payload = JsonSerializer.Deserialize(json, SupplementaryLexiconJsonContext.Default.SupplementaryLexiconPayload);
+            Supplementary.Replace(payload?.Entries ?? []);
+        }
+        catch (JsonException ex)
+        {
+            Log.Error($"iOS の辞書を読めませんでした: {ex}");
+        }
+    }
 
     /// <summary>学習データ (選び直した変換・英字 / かなに直した語・予測変換の語句・選んだ英訳)。</summary>
     public LearningData Learning { get; }
