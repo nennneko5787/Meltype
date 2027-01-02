@@ -684,57 +684,7 @@ struct MainSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("キーボード操作") {
-                    Picker("候補バーのローマ字表記", selection: stringBinding(\.typedKeysStyle, key: "TypedKeys")) {
-                        Text("表示しない").tag("Off")
-                        Text("ローマ字 (kyouhagoogle)").tag("Keys")
-                        Text("変換前 (きょうはgoogle)").tag("Kana")
-                    }
-                    Text("変換候補バーの左に出す文字です。「ローマ字」は打ったキー、「変換前」は漢字に変換する前の読みを出します。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Text("スペースの長押し時間")
-                        Slider(
-                            value: Binding(
-                                get: { Double(model.spaceLongPressMs) / 1000.0 },
-                                set: { model.updateSpaceLongPressMs(Int(($0 * 1000.0).rounded())) }
-                            ),
-                            in: Double(CoreConfig.minSpaceLongPressMs) / 1000.0...Double(CoreConfig.maxSpaceLongPressMs) / 1000.0,
-                            step: 0.05
-                        )
-                        Text(String(format: "%.2f 秒", Double(model.spaceLongPressMs) / 1000.0))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("空白キーを長押しして、文節の区切りやカーソルの操作に入るまでの時間です。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Text("左右ドラッグの感度")
-                        Slider(
-                            value: Binding(
-                                get: { model.spaceSlideSensitivity },
-                                set: { model.updateSpaceSlideSensitivity($0) }
-                            ),
-                            in: CoreConfig.minSpaceSlideSensitivity...CoreConfig.maxSpaceSlideSensitivity,
-                            step: 0.05
-                        )
-                        Text("\(Int((model.spaceSlideSensitivity * 100).rounded()))%")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("100% が標準です。大きくすると、少ない移動で文節の区切りやカーソルを動かせます。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Toggle("キー操作の触覚フィードバック", isOn: Binding(
-                        get: { model.hapticsEnabled },
-                        set: { model.updateHaptics($0) }
-                    ))
-                    Text("空白キーの長押し操作に入ったときとキー入力時に振動します (フルアクセスが必要です)。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                KeyboardOperationSettingsSection(model: model)
 
                 Section("変換") {
                     Toggle("ライブ変換", isOn: Binding(
@@ -936,6 +886,70 @@ struct MainSettingsView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct KeyboardOperationSettingsSection: View {
+    @ObservedObject var model: SettingsViewModel
+
+    var body: some View {
+        Section("キーボード操作") {
+            Picker("候補バーのローマ字表記", selection: Binding(
+                get: { model.typedKeysStyle },
+                set: { value in
+                    model.typedKeysStyle = value
+                    model.setConfig(value, key: "TypedKeys")
+                }
+            )) {
+                Text("表示しない").tag("Off")
+                Text("ローマ字 (kyouhagoogle)").tag("Keys")
+                Text("変換前 (きょうはgoogle)").tag("Kana")
+            }
+            Text("変換候補バーの左に出す文字です。「ローマ字」は打ったキー、「変換前」は漢字に変換する前の読みを出します。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                Text("スペースの長押し時間")
+                Slider(
+                    value: Binding(
+                        get: { Double(model.spaceLongPressMs) / 1000.0 },
+                        set: { model.updateSpaceLongPressMs(Int(($0 * 1000.0).rounded())) }
+                    ),
+                    in: Double(CoreConfig.minSpaceLongPressMs) / 1000.0...Double(CoreConfig.maxSpaceLongPressMs) / 1000.0,
+                    step: 0.05
+                )
+                Text(String(format: "%.2f 秒", Double(model.spaceLongPressMs) / 1000.0))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Text("空白キーを長押しして、文節の区切りやカーソルの操作に入るまでの時間です。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                Text("左右ドラッグの感度")
+                Slider(
+                    value: Binding(
+                        get: { model.spaceSlideSensitivity },
+                        set: { model.updateSpaceSlideSensitivity($0) }
+                    ),
+                    in: CoreConfig.minSpaceSlideSensitivity...CoreConfig.maxSpaceSlideSensitivity,
+                    step: 0.05
+                )
+                Text("\(Int((model.spaceSlideSensitivity * 100).rounded()))%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Text("100% が標準です。大きくすると、少ない移動で文節の区切りやカーソルを動かせます。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle("キー操作の触覚フィードバック", isOn: Binding(
+                get: { model.hapticsEnabled },
+                set: { model.updateHaptics($0) }
+            ))
+            Text("空白キーの長押し操作に入ったときとキー入力時に振動します (フルアクセスが必要です)。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
