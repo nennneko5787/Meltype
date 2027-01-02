@@ -91,45 +91,60 @@ public struct FastKeyGridRepresentable: UIViewRepresentable {
     public let spec: KeyboardLayoutSpec
     public let shiftMode: ShiftMode
     public let theme: KeyboardTheme
+    public let spaceLongPressMs: Int64
+    public let spaceSlideStepPoints: Double
     public let onAction: (KeyAction) -> Void
     public let onSecondaryText: (String) -> Void
     public let onSpaceSlide: (Int) -> Void
     public let onSpaceVerticalSwipe: () -> Void
+    public let onSpaceLongPress: () -> Void
 
     public init(
         spec: KeyboardLayoutSpec,
         shiftMode: ShiftMode,
         theme: KeyboardTheme,
+        spaceLongPressMs: Int64 = SpaceGestureTracker.longPressMs,
+        spaceSlideStepPoints: Double = SpaceGestureTracker.defaultStepPoints,
         onAction: @escaping (KeyAction) -> Void,
         onSecondaryText: @escaping (String) -> Void,
         onSpaceSlide: @escaping (Int) -> Void,
-        onSpaceVerticalSwipe: @escaping () -> Void
+        onSpaceVerticalSwipe: @escaping () -> Void,
+        onSpaceLongPress: @escaping () -> Void = {}
     ) {
         self.spec = spec
         self.shiftMode = shiftMode
         self.theme = theme
+        self.spaceLongPressMs = spaceLongPressMs
+        self.spaceSlideStepPoints = spaceSlideStepPoints
         self.onAction = onAction
         self.onSecondaryText = onSecondaryText
         self.onSpaceSlide = onSpaceSlide
         self.onSpaceVerticalSwipe = onSpaceVerticalSwipe
+        self.onSpaceLongPress = onSpaceLongPress
     }
 
     public func makeUIView(context: Context) -> UIView {
         let view = FastKeyGridUIView()
+        view.spaceLongPressMs = spaceLongPressMs
+        view.spaceSlideStepPoints = spaceSlideStepPoints
         view.onAction = onAction
         view.onSecondaryText = onSecondaryText
         view.onSpaceSlide = onSpaceSlide
         view.onSpaceVerticalSwipe = onSpaceVerticalSwipe
+        view.onSpaceLongPress = onSpaceLongPress
         view.apply(spec: spec, shiftMode: shiftMode, theme: theme)
         return view
     }
 
     public func updateUIView(_ uiView: UIView, context: Context) {
         guard let uiView = uiView as? FastKeyGridUIView else { return }
+        uiView.spaceLongPressMs = spaceLongPressMs
+        uiView.spaceSlideStepPoints = spaceSlideStepPoints
         uiView.onAction = onAction
         uiView.onSecondaryText = onSecondaryText
         uiView.onSpaceSlide = onSpaceSlide
         uiView.onSpaceVerticalSwipe = onSpaceVerticalSwipe
+        uiView.onSpaceLongPress = onSpaceLongPress
         uiView.apply(spec: spec, shiftMode: shiftMode, theme: theme)
     }
 }
@@ -677,10 +692,13 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
         }
     }
 
+    var spaceLongPressMs: Int64 = SpaceGestureTracker.longPressMs
+    var spaceSlideStepPoints: Double = SpaceGestureTracker.defaultStepPoints
     var onAction: ((KeyAction) -> Void)?
     var onSecondaryText: ((String) -> Void)?
     var onSpaceSlide: ((Int) -> Void)?
     var onSpaceVerticalSwipe: (() -> Void)?
+    var onSpaceLongPress: (() -> Void)?
 
     private var isPadStyle: Bool = false
     private var keySpacingScale: CGFloat = 1
@@ -830,18 +848,20 @@ private final class FastKeyGridUIView: UIView, UIInputViewAudioFeedback {
                 onAction?(.delete)
                 scheduleDeleteRepeat(for: active)
             case .space:
-                var tracker = SpaceGestureTracker()
+                var tracker = SpaceGestureTracker(stepPoints: spaceSlideStepPoints, longPressMs: spaceLongPressMs)
                 let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1000)
                 tracker.begin(x: Double(pt.x), y: Double(pt.y), timeMs: nowMs)
                 active.spaceTracker = tracker
                 let timer = Timer(
-                    timeInterval: Double(SpaceGestureTracker.longPressMs) / 1000.0,
+                    timeInterval: Double(spaceLongPressMs) / 1000.0,
                     repeats: false
-                ) { [weak active] _ in
+                ) { [weak self, weak active] _ in
                     MainActor.assumeIsolated {
                         guard let active, !active.isEnded else { return }
                         let t = Int64(ProcessInfo.processInfo.systemUptime * 1000)
-                        _ = active.spaceTracker?.activateLongPress(timeMs: t)
+                        guard active.spaceTracker?.activateLongPress(timeMs: t) == true else { return }
+                        // 長押しの操作に入ったことを、指を動かす前に知らせる
+                        self?.onSpaceLongPress?()
                     }
                 }
                 active.spaceLongPressTimer = timer

@@ -18,6 +18,7 @@ public struct SpaceGestureTracker: Sendable {
     }
 
     private let stepPoints: Double
+    private let activationDelayMs: Int64
     private var pressed = false
     private var downX: Double = 0
     private var downY: Double = 0
@@ -30,8 +31,15 @@ public struct SpaceGestureTracker: Sendable {
 
     public private(set) var isHorizontalActive = false
 
-    public init(stepPoints: Double = Self.defaultStepPoints) {
+    public init(stepPoints: Double = Self.defaultStepPoints, longPressMs: Int64 = Self.longPressMs) {
         self.stepPoints = max(1.0, stepPoints)
+        self.activationDelayMs = max(0, longPressMs)
+    }
+
+    /// 左右ドラッグの感度 (100% = 1.0) から、1 ステップに要る移動幅 (pt) を求める。大きいほど少ない移動で動く。
+    public static func stepPoints(forSensitivity sensitivity: Double) -> Double {
+        let valid = sensitivity.isFinite && sensitivity > 0 ? sensitivity : 1.0
+        return defaultStepPoints / valid
     }
 
     public mutating func begin(x: Double, y: Double, slopPoints: Double = 8.0, timeMs: Int64) {
@@ -49,7 +57,7 @@ public struct SpaceGestureTracker: Sendable {
     /// 長押し時間に達したときに呼ぶ。横スライド操作に入ったら true。
     public mutating func activateLongPress(timeMs: Int64) -> Bool {
         guard pressed, !isHorizontalActive, !movedBeforeLongPress,
-              timeMs - downTimeMs >= Self.longPressMs else {
+              timeMs - downTimeMs >= activationDelayMs else {
             return false
         }
         isHorizontalActive = true

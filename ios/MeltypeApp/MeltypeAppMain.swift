@@ -56,6 +56,9 @@ final class SettingsViewModel: ObservableObject {
     /// キーボード拡張が最後に書いた端末内 Zenzai の状態。
     @Published var zenzaiStatus: String?
     @Published var hapticsEnabled: Bool
+    @Published var typedKeysStyle: String
+    @Published var spaceLongPressMs: Int
+    @Published var spaceSlideSensitivity: Double
     @Published var autoDetection: Bool
     @Published var predictiveCandidates: Bool
     @Published var englishNamePredictions: Bool
@@ -133,6 +136,10 @@ final class SettingsViewModel: ObservableObject {
         self.zenzaiEnabled = config.zenzaiEnabled
         self.zenzaiStatus = Self.loadZenzaiStatus(directory: dir)
         self.hapticsEnabled = CoreConfig.hapticsEnabled
+        let storedTypedKeys = config.string(forKey: "TypedKeys") ?? "Keys"
+        self.typedKeysStyle = ["Off", "Keys", "Kana"].contains(storedTypedKeys) ? storedTypedKeys : "Keys"
+        self.spaceLongPressMs = Int(CoreConfig.spaceLongPressMs)
+        self.spaceSlideSensitivity = CoreConfig.spaceSlideSensitivity
         self.autoDetection = config.boolean(forKey: "AutoDetection") ?? true
         self.predictiveCandidates = config.boolean(forKey: "PredictiveCandidates") ?? true
         self.englishNamePredictions = config.boolean(forKey: "EnglishNamePredictions") ?? false
@@ -190,6 +197,18 @@ final class SettingsViewModel: ObservableObject {
     func updateHaptics(_ enabled: Bool) {
         hapticsEnabled = enabled
         CoreConfig.hapticsEnabled = enabled
+    }
+
+    func updateSpaceLongPressMs(_ ms: Int) {
+        let clamped = Int(CoreConfig.clampSpaceLongPressMs(Int64(ms)))
+        spaceLongPressMs = clamped
+        CoreConfig.spaceLongPressMs = Int64(clamped)
+    }
+
+    func updateSpaceSlideSensitivity(_ value: Double) {
+        let clamped = CoreConfig.clampSpaceSlideSensitivity(value)
+        spaceSlideSensitivity = clamped
+        CoreConfig.spaceSlideSensitivity = clamped
     }
 
     func setSymbol(_ typed: String, form: String?) {
@@ -665,6 +684,58 @@ struct MainSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("キーボード操作") {
+                    Picker("候補バーのローマ字表記", selection: stringBinding(\.typedKeysStyle, key: "TypedKeys")) {
+                        Text("表示しない").tag("Off")
+                        Text("ローマ字 (kyouhagoogle)").tag("Keys")
+                        Text("変換前 (きょうはgoogle)").tag("Kana")
+                    }
+                    Text("変換候補バーの左に出す文字です。「ローマ字」は打ったキー、「変換前」は漢字に変換する前の読みを出します。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("スペースの長押し時間")
+                        Slider(
+                            value: Binding(
+                                get: { Double(model.spaceLongPressMs) / 1000.0 },
+                                set: { model.updateSpaceLongPressMs(Int(($0 * 1000.0).rounded())) }
+                            ),
+                            in: Double(CoreConfig.minSpaceLongPressMs) / 1000.0...Double(CoreConfig.maxSpaceLongPressMs) / 1000.0,
+                            step: 0.05
+                        )
+                        Text(String(format: "%.2f 秒", Double(model.spaceLongPressMs) / 1000.0))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("空白キーを長押しして、文節の区切りやカーソルの操作に入るまでの時間です。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("左右ドラッグの感度")
+                        Slider(
+                            value: Binding(
+                                get: { model.spaceSlideSensitivity },
+                                set: { model.updateSpaceSlideSensitivity($0) }
+                            ),
+                            in: CoreConfig.minSpaceSlideSensitivity...CoreConfig.maxSpaceSlideSensitivity,
+                            step: 0.05
+                        )
+                        Text("\(Int((model.spaceSlideSensitivity * 100).rounded()))%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("100% が標準です。大きくすると、少ない移動で文節の区切りやカーソルを動かせます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Toggle("キー操作の触覚フィードバック", isOn: Binding(
+                        get: { model.hapticsEnabled },
+                        set: { model.updateHaptics($0) }
+                    ))
+                    Text("空白キーの長押し操作に入ったときとキー入力時に振動します (フルアクセスが必要です)。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("変換") {
                     Toggle("ライブ変換", isOn: Binding(
                         get: { model.liveConversion },
@@ -672,10 +743,6 @@ struct MainSettingsView: View {
                     ))
                     Toggle("予測変換の候補", isOn: boolBinding(\.predictiveCandidates, key: "PredictiveCandidates"))
                     Toggle("予測変換に英字の社名・サービス名", isOn: boolBinding(\.englishNamePredictions, key: "EnglishNamePredictions"))
-                    Toggle("キー操作の触覚フィードバック", isOn: Binding(
-                        get: { model.hapticsEnabled },
-                        set: { model.updateHaptics($0) }
-                    ))
                 }
 
                 Section("Zenzai (実験的)") {

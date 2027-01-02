@@ -49,6 +49,14 @@ public final class CoreConfig: @unchecked Sendable {
     public static let spaceWidthFull = "FullWidth"
 
     public static let hapticsDefaultsKey = "ios.hapticsEnabled"
+    public static let spaceLongPressDefaultsKey = "ios.spaceLongPressMs"
+    public static let spaceSlideSensitivityDefaultsKey = "ios.spaceSlideSensitivity"
+    public static let minSpaceLongPressMs: Int64 = 150
+    public static let maxSpaceLongPressMs: Int64 = 1000
+    public static let defaultSpaceLongPressMs: Int64 = SpaceGestureTracker.longPressMs
+    public static let minSpaceSlideSensitivity: Double = 0.5
+    public static let maxSpaceSlideSensitivity: Double = 2.0
+    public static let defaultSpaceSlideSensitivity: Double = 1.0
     /// キーボード拡張が書く、端末内 Zenzai サーバーの状態 (ポートや失敗の理由)。コンテナアプリの設定画面に出す。
     public static let zenzaiStatusFileName = "zenzai-status.txt"
     public static let keyboardHeightScaleDefaultsKey = "ios.keyboardHeightScale"
@@ -107,6 +115,39 @@ public final class CoreConfig: @unchecked Sendable {
         }
         set {
             sharedDefaults.set(newValue, forKey: hapticsDefaultsKey)
+        }
+    }
+
+    public static func clampSpaceLongPressMs(_ value: Int64) -> Int64 {
+        min(maxSpaceLongPressMs, max(minSpaceLongPressMs, value))
+    }
+
+    public static func clampSpaceSlideSensitivity(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultSpaceSlideSensitivity }
+        return min(maxSpaceSlideSensitivity, max(minSpaceSlideSensitivity, value))
+    }
+
+    /// 空白キーの長押し操作に入るまでの時間 (ミリ秒)。
+    public static var spaceLongPressMs: Int64 {
+        get {
+            guard sharedDefaults.object(forKey: spaceLongPressDefaultsKey) != nil else { return defaultSpaceLongPressMs }
+            return clampSpaceLongPressMs(Int64(sharedDefaults.integer(forKey: spaceLongPressDefaultsKey)))
+        }
+        set {
+            sharedDefaults.set(Int(clampSpaceLongPressMs(newValue)), forKey: spaceLongPressDefaultsKey)
+            _ = sharedDefaults.synchronize()
+        }
+    }
+
+    /// 空白キーの左右ドラッグの感度 (100% = 1.0)。
+    public static var spaceSlideSensitivity: Double {
+        get {
+            guard sharedDefaults.object(forKey: spaceSlideSensitivityDefaultsKey) != nil else { return defaultSpaceSlideSensitivity }
+            return clampSpaceSlideSensitivity(sharedDefaults.double(forKey: spaceSlideSensitivityDefaultsKey))
+        }
+        set {
+            sharedDefaults.set(clampSpaceSlideSensitivity(newValue), forKey: spaceSlideSensitivityDefaultsKey)
+            _ = sharedDefaults.synchronize()
         }
     }
 

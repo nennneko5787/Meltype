@@ -71,6 +71,9 @@ final class KeyboardPresentationModel: ObservableObject {
     @Published var enterLabel: String = ReturnKeyLabel.newline.rawValue
     @Published var theme = KeyboardTheme()
     @Published var backgroundImage: UIImage?
+    /// 空白キーの長押し操作に入るまでの時間と左右ドラッグの 1 ステップ幅 (設定で変える)。
+    @Published var spaceLongPressMs: Int64 = SpaceGestureTracker.longPressMs
+    @Published var spaceSlideStepPoints: Double = SpaceGestureTracker.defaultStepPoints
 
     let candidateBar = CandidateBarState()
 
@@ -81,6 +84,8 @@ final class KeyboardPresentationModel: ObservableObject {
     private var fieldPolicy = FieldPolicy(traits: [], startsOnSymbols: false)
     private var lastShiftTapTime: TimeInterval = 0
     private var feedbackGenerator: UIImpactFeedbackGenerator?
+    private var longPressFeedbackGenerator: UIImpactFeedbackGenerator?
+    private var spaceStepFeedbackGenerator: UIImpactFeedbackGenerator?
     private var cachedHapticsEnabled: Bool = true
     private var cachedHasFullAccess: Bool = false
     private var cachedReturnKeyLabel: String = ReturnKeyLabel.newline.rawValue
@@ -135,7 +140,20 @@ final class KeyboardPresentationModel: ObservableObject {
         }
         loadRecentEmojis()
         reloadTheme()
+        reloadInteractionSettings()
         refreshFieldTraitsAndFocus(entered: true)
+    }
+
+    /// 空白キーの長押し時間と左右ドラッグの感度を読み直す。アプリで変えた設定は、次にキーボードを出すときに反映される。
+    func reloadInteractionSettings() {
+        let nextLongPressMs = CoreConfig.spaceLongPressMs
+        if spaceLongPressMs != nextLongPressMs {
+            spaceLongPressMs = nextLongPressMs
+        }
+        let nextStepPoints = SpaceGestureTracker.stepPoints(forSensitivity: CoreConfig.spaceSlideSensitivity)
+        if abs(spaceSlideStepPoints - nextStepPoints) > 0.0001 {
+            spaceSlideStepPoints = nextStepPoints
+        }
     }
 
     /// テーマと背景画像を読み直す。アプリで変えた設定は、次にキーボードを出すときに反映される。
@@ -277,6 +295,8 @@ final class KeyboardPresentationModel: ObservableObject {
         showingEmoji = false
         showingExpandedCandidates = false
         feedbackGenerator = nil
+        longPressFeedbackGenerator = nil
+        spaceStepFeedbackGenerator = nil
         adapter.clear()
         candidateBar.candidates = []
         candidateBar.selectedIndex = nil
@@ -292,6 +312,8 @@ final class KeyboardPresentationModel: ObservableObject {
 
     func handleMemoryWarning() {
         feedbackGenerator = nil
+        longPressFeedbackGenerator = nil
+        spaceStepFeedbackGenerator = nil
         MeltypeKeyboardSurface.clearCaches()
     }
 
@@ -365,9 +387,13 @@ final class KeyboardPresentationModel: ObservableObject {
         }
     }
 
+    /// 空白キーの長押しで、文節の伸縮・カーソル移動の操作に入ったとき。
+    func handleSpaceLongPressActivated() {
+        triggerLongPressHapticIfEnabled()
+    }
+
     func handleSpaceHorizontalSteps(_ steps: Int) {
         guard steps != 0 else { return }
-        triggerHapticIfEnabled()
         if adapter.isComposing, let session {
             let vk = steps > 0 ? ImeEventFactory.vkRight : ImeEventFactory.vkLeft
             // 入力中でも Shift + ←→ (文節の区切りを伸縮し、入力中なら文節に分けてから伸縮する) を送る
@@ -377,10 +403,14 @@ final class KeyboardPresentationModel: ObservableObject {
                 if coreError { return }
                 sendKeyRelease(session: session, vk: vk)
                 if coreError { return }
+                triggerSpaceStepHapticIfEnabled()
             }
         } else {
             proxyWrapper?.adjustTextPosition(byCharacterOffset: steps)
             adapter.recordOwnEdit(from: proxyWrapper)
+            for _ in 0..<abs(steps) {
+                triggerSpaceStepHapticIfEnabled()
+            }
         }
     }
 
@@ -558,6 +588,30 @@ final class KeyboardPresentationModel: ObservableObject {
         generator.prepare()
     }
 
+    /// 長押しで操作に入ったときの振動 (キー入力の振動より少し強く)。
+    private func triggerLongPressHapticIfEnabled() {
+        guard cachedHasFullAccess, cachedHapticsEnabled else { return }
+        let generator = longPressFeedbackGenerator ?? {
+            let created = UIImpactFeedbackGenerator(style: .medium)
+            longPressFeedbackGenerator = created
+            return created
+        }()
+        generator.impactOccurred()
+        generator.prepare()
+    }
+
+    /// 長押しのあとの左右ドラッグで、カーソルや文節の区切りが 1 段動くごとの振動。
+    private func triggerSpaceStepHapticIfEnabled() {
+        guard cachedHasFullAccess, cachedHapticsEnabled else { return }
+        let generator = spaceStepFeedbackGenerator ?? {
+            let created = UIImpactFeedbackGenerator(style: .light)
+            spaceStepFeedbackGenerator = created
+            return created
+        }()
+        generator.impactOccurred()
+        generator.prepare()
+    }
+
     /// QWERTY 英語入力中、アプリの autocapitalizationType に合わせて文頭等を自動で 1 文字大文字にする。
     private func applyAutoCapitalizationIfNeeded() {
         guard currentLayout == .qwerty,
@@ -692,6 +746,7 @@ public final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         // 設定アプリで変更したテーマ・キーボードの高さ・入力欄の属性を再表示時に即座に反映する
         model.reloadTheme()
+        model.reloadInteractionSettings()
         updateHeightConstraint(for: view.bounds.size)
         updatePadLayoutFlags(for: view.bounds.size)
         model.refreshFieldTraitsAndFocus(entered: true)
@@ -854,10 +909,13 @@ struct KeyboardRootView: View {
                                 ),
                                 shiftMode: model.shiftMode,
                                 theme: theme,
+                                spaceLongPressMs: model.spaceLongPressMs,
+                                spaceSlideStepPoints: model.spaceSlideStepPoints,
                                 onAction: { model.performAction($0) },
                                 onSecondaryText: { model.performAction(.text($0)) },
                                 onSpaceSlide: { model.handleSpaceHorizontalSteps($0) },
-                                onSpaceVerticalSwipe: { model.toggleLanguageMode() }
+                                onSpaceVerticalSwipe: { model.toggleLanguageMode() },
+                                onSpaceLongPress: { model.handleSpaceLongPressActivated() }
                             )
                         }
                     }

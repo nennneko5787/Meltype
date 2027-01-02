@@ -385,6 +385,45 @@ struct MeltypeCoreKitTests {
         tracker.begin(x: 100, y: 50, timeMs: 2000)
         let tapOutcome = tracker.end()
         #expect(tapOutcome == .normalTap)
+
+        // 長押しの時間と左右ドラッグの感度を変えられる
+        var custom = SpaceGestureTracker(stepPoints: SpaceGestureTracker.stepPoints(forSensitivity: 2.0), longPressMs: 500)
+        #expect(SpaceGestureTracker.stepPoints(forSensitivity: 2.0) == 6.0)
+        #expect(SpaceGestureTracker.stepPoints(forSensitivity: 0) == SpaceGestureTracker.defaultStepPoints)
+        custom.begin(x: 100, y: 50, timeMs: 0)
+        let early = custom.activateLongPress(timeMs: 499)
+        #expect(!early)
+        let customActivated = custom.activateLongPress(timeMs: 500)
+        #expect(customActivated)
+        let moved = custom.move(x: 106, y: 50)
+        #expect(moved == 1)
+    }
+
+    @Test("CoreConfig clamps and remembers space gesture settings")
+    func spaceGestureConfig() {
+        let previousMs = CoreConfig.spaceLongPressMs
+        let previousSensitivity = CoreConfig.spaceSlideSensitivity
+        defer {
+            CoreConfig.spaceLongPressMs = previousMs
+            CoreConfig.spaceSlideSensitivity = previousSensitivity
+        }
+
+        CoreConfig.spaceLongPressMs = 10
+        #expect(CoreConfig.spaceLongPressMs == CoreConfig.minSpaceLongPressMs)
+        CoreConfig.spaceLongPressMs = 5000
+        #expect(CoreConfig.spaceLongPressMs == CoreConfig.maxSpaceLongPressMs)
+        CoreConfig.spaceLongPressMs = 450
+        #expect(CoreConfig.spaceLongPressMs == 450)
+
+        CoreConfig.spaceSlideSensitivity = .nan
+        #expect(CoreConfig.spaceSlideSensitivity == CoreConfig.defaultSpaceSlideSensitivity)
+        CoreConfig.spaceSlideSensitivity = 0.1
+        #expect(CoreConfig.spaceSlideSensitivity == CoreConfig.minSpaceSlideSensitivity)
+        CoreConfig.spaceSlideSensitivity = 5
+        #expect(CoreConfig.spaceSlideSensitivity == CoreConfig.maxSpaceSlideSensitivity)
+        CoreConfig.spaceSlideSensitivity = 1.5
+        #expect(CoreConfig.spaceSlideSensitivity == 1.5)
+        #expect(abs(SpaceGestureTracker.stepPoints(forSensitivity: 1.5) - 8.0) < 0.0001)
     }
 
     @MainActor
